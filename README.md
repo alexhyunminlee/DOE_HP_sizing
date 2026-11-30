@@ -156,20 +156,98 @@ Readings are at a 5-minute timestep. Every house except `00074` (no smart
 thermostat) has data. House `00023` is a measured electric-resistance record
 rather than an ecobee export; see `data/anomalies.md`.
 
-The columns have been normalized to `snake_case` with units in the name:
+Column names are `snake_case` with the unit at the end. Not every file has
+every column: a column is absent when the house's raw export didn't have it.
+The "Files" column counts the 83 ecobee files (all but house 00023) that have
+each column.
 
-| Column                                                | Meaning                                                     |
-| ----------------------------------------------------- | ----------------------------------------------------------- |
-| `timestamp`                                           | Reading time, `YYYY-MM-DD HH:MM:SS`                         |
-| `system_setting`, `system_mode`                       | Thermostat setting (e.g. `heat`) and current mode           |
-| `heat_setpoint_f`, `cool_setpoint_f`                  | Setpoints, °F                                               |
-| `indoor_temp_f`, `indoor_humidity_pct`                | Indoor conditions at the thermostat                         |
-| `outdoor_temp_f`, `wind_speed_kmh`                    | Outdoor weather                                             |
-| `heat_stage_1_sec`, `cool_stage_1_sec`                | Seconds the stage ran during the 5-minute interval          |
-| `fan_sec`                                             | Seconds the fan ran during the interval                     |
-| `thermostat_temp_f`, `thermostat_humidity_pct`        | Thermostat sensor temperature and humidity                  |
-| `air_quality`, `voc_ppm`, `co2_ppm`, …                | Optional air-quality readings, when the thermostat has them |
-| `remote_sensor_1_temp_f`, `remote_sensor_2_temp_f`, … | Remote room sensor temperatures, °F                         |
+The definitions below follow ecobee's developer API documentation. Quoted
+phrases are ecobee's own definitions. ecobee doesn't document its data-download
+CSV column by column, so each column is matched to an API field by name and
+content. Statements marked "in these data" come from checking the files, not
+from ecobee.
+
+Timing, per ecobee:
+
+- Times are thermostat time, the house's local time, with daylight saving
+  applied.
+- Each row is a 5-minute interval, and a reading is "the value at the start of
+  the interval and is not an average".
+- Runtime columns (`*_sec`) are seconds of operation during the interval, from
+  0 to 300.
+
+Core columns:
+
+| Column                     | ecobee API field                | Unit       | Files | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------------- | ------------------------------- | ---------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `timestamp`                | date and time                   | local time | 83    | Start of the 5-minute interval, `YYYY-MM-DD HH:MM:SS`, in thermostat (local) time with daylight saving. At the November fall-back, 01:00–01:55 appears twice; both copies are real readings.                                                                                                                                                                                                                                                  |
+| `system_setting`           | `hvacMode`                      | text       | 83    | "The Mode the system was in": the thermostat's HVAC mode setting, `heat`, `cool`, `auto`, or `off`. ecobee also defines `auxHeatOnly`; it doesn't occur here.                                                                                                                                                                                                                                                                                 |
+| `system_mode`              | `zoneHvacMode`                  | text       | 83    | What the equipment was doing at the start of the interval: `heatStage1On`, `heatStage2On`, `heatOff`, `compressorCoolStage1On`, `compressorCoolStage2On`, or `compressorCoolOff`. ecobee lists the `heatStage` values as auxiliary heat, its term for gas, electric, or boiler heat; its heat pump, third-stage, and economizer values don't occur here.                                                                                      |
+| `heat_setpoint_f`          | `zoneHeatTemp`                  | °F         | 83    | "The set heat temperature": the heating setpoint in effect, from the schedule or a hold. In these data it still shows the current setpoint while Smart Recovery pre-heats for the next one, and it doesn't include `dm_offset`.                                                                                                                                                                                                               |
+| `cool_setpoint_f`          | `zoneCoolTemp`                  | °F         | 80    | "The set cool temperature": the cooling setpoint in effect.                                                                                                                                                                                                                                                                                                                                                                                   |
+| `indoor_temp_f`            | `zoneAveTemp`                   | °F         | 83    | "The recorded average temperature" (the export's "Current Temp"), which the thermostat controls on. Each comfort setting has its own list of sensors, which "are used for temperature averaging within that climate". It can include the thermostat and any remote sensors. When the schedule changes comfort settings, this value can step when no sensor does. In houses 00007 and 00008 it may include sensors whose columns were dropped. |
+| `indoor_humidity_pct`      | `zoneHumidity`                  | %RH        | 83    | "The average humidity." In these data it equals `thermostat_humidity_pct` in every row where both exist.                                                                                                                                                                                                                                                                                                                                      |
+| `thermostat_temp_f`        | thermostat's temperature sensor | °F         | 81    | The thermostat's own built-in temperature sensor. It can differ from `indoor_temp_f` by several degrees when other sensors are averaged in, or when the thermostat sits near a heat source.                                                                                                                                                                                                                                                   |
+| `thermostat_humidity_pct`  | thermostat's humidity sensor    | %RH        | 81    | The thermostat's own humidity sensor.                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `remote_sensor_<n>_temp_f` | remote sensor's temperature     | °F         | 62    | Temperature from remote room sensor `n`, numbered in the raw export's column order. Room names are removed. Blank when the sensor wasn't reporting. A few sensors sit in unconditioned spaces; see `data/anomalies.md`.                                                                                                                                                                                                                       |
+| `outdoor_temp_f`           | `outdoorTemp`                   | °F         | 83    | "The outdoor temperature", from ecobee's weather data for "the thermostat's location", not a sensor at the house. In these data it updates about 30 times a day and repeats between updates.                                                                                                                                                                                                                                                  |
+| `wind_speed_kmh`           | `wind`                          | km/h       | 82    | "The wind speed." In these data it is 0 or blank in every row of every file, so it carries no information.                                                                                                                                                                                                                                                                                                                                    |
+| `heat_stage_1_sec`         | `auxHeat1`                      | s, 0–300   | 83    | "The auxiliary heat runtime": furnace runtime. It counts all heating time, including time on stage 2, so it's total furnace runtime. In these data, every row with 300 s of stage 2 also has 300 s here. On a two-stage furnace, low-fire time is `heat_stage_1_sec - heat_stage_2_sec`.                                                                                                                                                      |
+| `heat_stage_2_sec`         | `auxHeat2`                      | s, 0–300   | 12    | "The auxiliary 2nd stage heat runtime": seconds on high fire. Only in two-stage houses whose thermostats control the staging.                                                                                                                                                                                                                                                                                                                 |
+| `cool_stage_1_sec`         | `compCool1`                     | s, 0–300   | 82    | "The compressor cool runtime": seconds of air conditioning, including any time on stage 2.                                                                                                                                                                                                                                                                                                                                                    |
+| `cool_stage_2_sec`         | `compCool2`                     | s, 0–300   | 5     | "The compressor 2nd stage cool runtime."                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `fan_sec`                  | `fan`                           | s, 0–300   | 83    | "The fan runtime": seconds the thermostat ran the fan. If the thermostat isn't set to control the fan during heating, the blower is "controlled by furnace" (ecobee's `fanControlRequired` setting). The thermostat then logs little or no fan time while heating, as 23 thermostats here do (see `data/anomalies.md`). The fan can also run on briefly after a cycle (ecobee's "dissipation time").                                          |
+
+Because a reading is taken at the start of the interval, `system_mode` and the
+runtime columns can disagree within a row:
+
+- a `heatOff` row has some heat runtime when a cycle started during the
+  interval;
+- a `heatStage1On` row has less than 300 s when a cycle ended during it.
+
+Use the runtime columns for amounts.
+
+Optional columns, present only when the thermostat or its equipment has them:
+
+| Column                    | ecobee API field    | Unit          | Files | What it is                                                                                                                                                                                                                                                                                                                    |
+| ------------------------- | ------------------- | ------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `humidity_setpoint_pct`   | `desiredHumidity`   | %RH           | 12    | "The desired humidity set point." In these data the humidifier never runs while it's 0.                                                                                                                                                                                                                                       |
+| `humidifier_sec`          | `humidifier`        | s, 0–300      | 12    | "The humidifier runtime."                                                                                                                                                                                                                                                                                                     |
+| `air_quality`             | not documented      | index         | 23    | Air-quality score from the thermostat's air-quality sensor. ecobee's developer documentation doesn't define it or its scale. In these data typical values are around 100.                                                                                                                                                     |
+| `air_quality_accuracy`    | not documented      | 0–4           | 23    | The accuracy level the sensor reports for its air-quality readings. Not defined in ecobee's documentation. In these data it's 4 in 93% of rows.                                                                                                                                                                               |
+| `voc_ppm`                 | not documented      | as exported   | 23    | Volatile organic compounds. The export labels it ppm, but in these data the values (median about 1,500, up to 1,000,000) look more like ppb. The unit isn't verified.                                                                                                                                                         |
+| `co2_ppm`                 | `co2` sensor        | ppm           | 23    | Carbon dioxide from the thermostat's sensor; ecobee documents CO₂ sensors in ppm. In these data it never goes below exactly 400.                                                                                                                                                                                              |
+| `air_pressure`            | not documented      | Pa (inferred) | 31    | Barometric pressure at the thermostat. ecobee doesn't document the unit; the values (about 78,000–105,000) fit pascals.                                                                                                                                                                                                       |
+| `dm_offset`               | `dmOffset`          | °F            | 1     | House 00014 only. "The Demand Management temperature adjustment value the thermostat applied to the desired temperature"; Demand Management is ecobee's interface for utilities. In these data it's 0 to −3.4 °F, blank in the raw export where no adjustment applied (filled with 0), and not included in `heat_setpoint_f`. |
+| `dehumidify_setpoint_pct` | `desiredDehumidity` | %RH           | 1     | House 00027 only. "The desired dehumidification set point."                                                                                                                                                                                                                                                                   |
+| `dehumidifier_sec`        | `dehumidifier`      | s, 0–300      | 1     | House 00027 only. "The dehumidifier runtime."                                                                                                                                                                                                                                                                                 |
+
+ecobee sources:
+[GET Runtime Report](https://www.ecobee.com/home/developer/api/documentation/v1/operations/get-runtime-report.shtml)
+(report columns, timing),
+[RuntimeReport](https://www.ecobee.com/home/developer/api/documentation/v1/objects/RuntimeReport.shtml),
+[RuntimeSensorMetadata](https://www.ecobee.com/home/developer/api/documentation/v1/objects/RuntimeSensorMetadata.shtml)
+(sensor units),
+[Runtime](https://www.ecobee.com/home/developer/api/documentation/v1/objects/Runtime.shtml)
+(humidity setpoints),
+[Climate](https://www.ecobee.com/home/developer/api/documentation/v1/objects/Climate.shtml)
+(sensor averaging),
+[Settings](https://www.ecobee.com/home/developer/api/documentation/v1/objects/Settings.shtml)
+(fan control, dissipation time), and
+[Weather](https://www.ecobee.com/home/developer/api/documentation/v1/objects/Weather.shtml).
+The air-quality and air-pressure fields aren't in ecobee's documentation.
+
+House 00023 is a measured electric-resistance record with its own columns:
+
+| Column               | Unit       | What it is                                                                   |
+| -------------------- | ---------- | ---------------------------------------------------------------------------- |
+| `timestamp`          | local time | Date and time labeling the 5-minute interval.                                |
+| `heat_supplied_kw`   | kW         | Measured electric power to the resistance heater, all of which becomes heat. |
+| `heat_supplied_btuh` | BTU/h      | The same, converted: `heat_supplied_kw / 0.000293071`.                       |
+| `indoor_temp_f`      | °F         | Indoor temperature from the record.                                          |
+| `thermostat_temp_f`  | °F         | A copy of `indoor_temp_f`; the record has only one temperature.              |
+| `heat_setpoint_c`    | °C         | Heating setpoint as recorded.                                                |
+| `heat_setpoint_f`    | °F         | The same setpoint converted to °F.                                           |
 
 To add a house, create `data/thermostat/house_<id>/` and drop its CSVs in. The
 large-file check in the pre-commit hooks is turned off for `data/`, so files of
