@@ -49,8 +49,8 @@ class ThresholdFit:
 
 
 def mean_indoor_temperature(house_id: int) -> tuple[float, bool]:
-    """Mean indoor temperature (°C) from thermostat ``data.csv``, or 70 °F."""
-    path = thermostat_dir(house_id) / "data.csv"
+    """Mean indoor temperature (°C) from ``data_thermostat_1.csv``, or 70 °F."""
+    path = thermostat_dir(house_id) / "data_thermostat_1.csv"
     if not path.is_file():
         return fahrenheit_to_celsius(DEFAULT_INDOOR_TEMP_F), False
     indoor_f = pd.to_numeric(
@@ -68,12 +68,14 @@ def indoor_temperature_note(fit: ThresholdFit) -> str:
     if fit.indoor_from_thermostat:
         indoor_source = (
             "Indoor temperature is the mean of `indoor_temp_f` in the house "
-            f"thermostat `data.csv` ({indoor_f:.1f} °F / {fit.indoor_temp_c:.1f} °C)."
+            f"thermostat `data_thermostat_1.csv` ({indoor_f:.1f} °F / "
+            f"{fit.indoor_temp_c:.1f} °C)."
         )
     else:
         indoor_source = (
-            "No thermostat `data.csv` was found, so indoor temperature is assumed "
-            f"to be {DEFAULT_INDOOR_TEMP_F:.0f} °F ({fit.indoor_temp_c:.1f} °C)."
+            "No thermostat `data_thermostat_1.csv` was found, so indoor "
+            f"temperature is assumed to be {DEFAULT_INDOOR_TEMP_F:.0f} °F "
+            f"({fit.indoor_temp_c:.1f} °C)."
         )
     return (
         f"{indoor_source} Outdoor temperature is `temperature (degC)` in "
@@ -86,8 +88,8 @@ def bill_period_features(
 ) -> pd.DataFrame:
     """Degree-hours and billed hours for each period with outdoor weather.
 
-    Indoor temperature is a single value: the mean of thermostat ``data.csv``,
-    or 70 °F if that file is missing. Outdoor temperature is
+    Indoor temperature is a single value: the mean of thermostat
+    ``data_thermostat_1.csv``, or 70 °F if that file is missing. Outdoor temperature is
     ``temperature (degC)`` from ``weather_data.csv``. ``HeatSupply`` is billed
     energy in BTU. ``deltaTemp`` is the indoor-outdoor temperature difference
     times billed hours, so dividing both by ``TotalHours`` recovers average kW

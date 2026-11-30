@@ -11,3 +11,5 @@ output/
 
 dev/
 /.quarto/
+
+.claude/skills/

@@ -127,7 +127,9 @@ folder to get the latest version, then `just setup` again.
 
 ## Data
 
-All data are plain CSVs in `data/`.
+All data are plain CSVs in `data/`. Known equipment and data anomalies are
+recorded house by house in [`data/anomalies.md`](data/anomalies.md). Read a
+house's entry before analyzing it.
 
 ### `data/metadata/survey.csv`
 
@@ -148,9 +150,11 @@ key that links to the thermostat folders below. Every other column is prefixed
 ### `data/thermostat/house_<house_id>/`
 
 One folder per house, named with the same zero-padded ID
-(`data/thermostat/house_00001/`). Each folder holds that house's thermostat
-logs, for example `thermostat_data_1.csv`. Readings are at a 5-minute timestep.
-Currently only house `00001` has data (135,648 rows, about 15 months).
+(`data/thermostat/house_00001/`). Each folder holds one CSV per thermostat,
+`data_thermostat_<n>.csv` (most houses have one; a few have two or three).
+Readings are at a 5-minute timestep. Every house except `00074` (no smart
+thermostat) has data. House `00023` is a measured electric-resistance record
+rather than an ecobee export; see `data/anomalies.md`.
 
 The columns have been normalized to `snake_case` with units in the name:
 
@@ -158,7 +162,6 @@ The columns have been normalized to `snake_case` with units in the name:
 | ----------------------------------------------------- | ----------------------------------------------------------- |
 | `timestamp`                                           | Reading time, `YYYY-MM-DD HH:MM:SS`                         |
 | `system_setting`, `system_mode`                       | Thermostat setting (e.g. `heat`) and current mode           |
-| `program_mode`                                        | Schedule state: `Home`, `Sleep`, `Away`                     |
 | `heat_setpoint_f`, `cool_setpoint_f`                  | Setpoints, °F                                               |
 | `indoor_temp_f`, `indoor_humidity_pct`                | Indoor conditions at the thermostat                         |
 | `outdoor_temp_f`, `wind_speed_kmh`                    | Outdoor weather                                             |
@@ -171,6 +174,21 @@ The columns have been normalized to `snake_case` with units in the name:
 To add a house, create `data/thermostat/house_<id>/` and drop its CSVs in. The
 large-file check in the pre-commit hooks is turned off for `data/`, so files of
 this size commit fine.
+
+### `data/equipment/equipment.csv`
+
+One row per house and thermostat, giving the heating equipment that thermostat
+controls. Thermostats that share a furnace share an `equipment_id`.
+
+| Column                                           | Meaning                                                            |
+| ------------------------------------------------ | ------------------------------------------------------------------ |
+| `house_id`, `thermostat_id`                      | House number and thermostat number (`data_thermostat_<n>.csv`)     |
+| `equipment_id`                                   | Furnace number within the house                                    |
+| `heating_type`                                   | `natural_gas_furnace` or `electric_resistance`                     |
+| `furnace_stages`                                 | `1` or `2`                                                         |
+| `stage_1_capacity_btuh`, `stage_2_capacity_btuh` | Capacity, BTU/h (stage 1 is low fire on a two-stage furnace)       |
+| `heater_startup_secs`                            | On-delay before the furnace delivers heat, s                       |
+| `high_fire_start_secs`                           | Seconds of forced high fire at each cycle start (house 28 only), s |
 
 ### `data/utility_bill/house_<house_id>/`
 
@@ -191,12 +209,12 @@ Quarto notebooks (`.qmd`) live under `notebooks/`. Rendering runs the Python in
 each one and writes HTML to `output/` (gitignored). Rendering always
 re-executes the code, so new data show up without editing the notebooks.
 
-| Notebook                               | What it does                                                                                                                                                                                                                                                                                                                                      |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `notebooks/eda.qmd`                    | Generic summary of every CSV directly inside `data/`: shape, column types, missing values, numeric summary, and histograms.                                                                                                                                                                                                                       |
-| `notebooks/thermostat/eda.qmd`         | Thermostat exploration for one house. Converts temperatures to °C, computes heat-stage runtime fraction per interval, splits out `Sleep` and `Away` periods, and plots about three days of heat setpoint vs. indoor temperature to show nighttime setback patterns.                                                                               |
-| `notebooks/thermostat/design_load.qmd` | Heating design load for one house. Extracts each nighttime setback and recovery period, averages by day, fits a 1R1C model once by non-negative least squares, and extrapolates to design conditions with a 95% prediction interval.                                                                                                              |
-| `notebooks/bill/eda.qmd`               | Utility-bill exploration for one house. Joins each billing period to the mean thermostat indoor temperature (or 70 °F if `data.csv` is missing) and ERA5 outdoor `temperature (degC)` from `weather_data.csv`, finds the $\Delta T$ threshold that splits baseload from heating months, and plots monthly average heat supply against $\Delta T$. |
+| Notebook                               | What it does                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `notebooks/eda.qmd`                    | Generic summary of every CSV directly inside `data/`: shape, column types, missing values, numeric summary, and histograms.                                                                                                                                                                                                                                    |
+| `notebooks/thermostat/eda.qmd`         | Thermostat exploration for one house. Converts temperatures to °C, computes heat-stage runtime fraction per interval, and plots about four days of heat setpoint vs. indoor temperature to show nighttime setback patterns.                                                                                                                                    |
+| `notebooks/thermostat/design_load.qmd` | Heating design load for one house. Extracts each nighttime setback and recovery period, averages by day, fits a 1R1C model once by non-negative least squares, and extrapolates to design conditions with a 95% prediction interval.                                                                                                                           |
+| `notebooks/bill/eda.qmd`               | Utility-bill exploration for one house. Joins each billing period to the mean thermostat indoor temperature (or 70 °F if `data_thermostat_1.csv` is missing) and ERA5 outdoor `temperature (degC)` from `weather_data.csv`, finds the $\Delta T$ threshold that splits baseload from heating months, and plots monthly average heat supply against $\Delta T$. |
 
 The thermostat and bill notebooks read the house number from the `HOUSE_ID`
 environment variable (set for you by `just thermostat-eda <id>`,

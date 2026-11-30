@@ -198,7 +198,6 @@ def load_thermostat(path: Path, timestep_secs: float) -> pd.DataFrame:
             "runtime_fraction": (
                 thermostat["heat_stage_1_sec"] / timestep_secs
             ).to_numpy(),
-            "program_mode": thermostat["program_mode"].to_numpy(),
         },
         index=pd.DatetimeIndex(thermostat["timestamp"], name="timestamp"),
     )

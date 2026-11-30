@@ -22,8 +22,8 @@ execute:
 This notebook plots monthly average heat supply against the indoor-outdoor
 temperature difference for each utility-bill CSV in this house's directory.
 Indoor temperature is the mean of `indoor_temp_f` in the house thermostat
-`data.csv`, or 70 °F if that file is missing. Outdoor temperature is
-`temperature (degC)` in `weather_data.csv`. A threshold $\tau^*$ splits
+`data_thermostat_1.csv`, or 70 °F if that file is missing. Outdoor temperature
+is `temperature (degC)` in `weather_data.csv`. A threshold $\tau^*$ splits
 baseload months (constant mean) from heating months (linear in $\Delta T$)
 by minimizing the overall RMSE of that piecewise model.
 
@@ -96,7 +96,9 @@ for index, path in enumerate(files):
         f"mean thermostat indoor temperature ({indoor_f:.1f} °F / "
         f"{fit.indoor_temp_c:.1f} °C)"
         if fit.indoor_from_thermostat
-        else "assumed indoor temperature of 70 °F (no thermostat data.csv)"
+        else (
+            "assumed indoor temperature of 70 °F (no thermostat data_thermostat_1.csv)"
+        )
     )
     print(
         f"\n**Figure {index + 1}.** House {house_id:05d} monthly average heat "
