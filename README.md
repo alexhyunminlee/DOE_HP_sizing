@@ -147,6 +147,17 @@ key that links to the thermostat folders below. Every other column is prefixed
 | `survey.n_floors`                    | Number of floors (`1`, `1.5`, `2`, or `3`)                                    |
 | `survey.house_type`                  | Housing type, for example `Single Family Detached`; `Unknown` if not reported |
 
+### `data/metadata/elevation.csv`
+
+One row per house with the elevation used to adjust furnace output for
+altitude (see `utils/equipment.py`).
+
+| Column             | Meaning                                                                                                                                                                |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `house_id`         | Zero-padded five-digit house ID                                                                                                                                        |
+| `elevation_ft`     | Elevation of the house, ft                                                                                                                                             |
+| `elevation_source` | `equipment_specs` (from the equipment spec workbook) or `city_approximate` (the city's approximate elevation, for houses 00003, 00012, 00023, 00063, 00066, and 00074) |
+
 ### `data/thermostat/house_<house_id>/`
 
 One folder per house, named with the same zero-padded ID
@@ -258,15 +269,32 @@ this size commit fine.
 One row per house and thermostat, giving the heating equipment that thermostat
 controls. Thermostats that share a furnace share an `equipment_id`.
 
-| Column                                           | Meaning                                                            |
-| ------------------------------------------------ | ------------------------------------------------------------------ |
-| `house_id`, `thermostat_id`                      | House number and thermostat number (`data_thermostat_<n>.csv`)     |
-| `equipment_id`                                   | Furnace number within the house                                    |
-| `heating_type`                                   | `natural_gas_furnace` or `electric_resistance`                     |
-| `furnace_stages`                                 | `1` or `2`                                                         |
-| `stage_1_capacity_btuh`, `stage_2_capacity_btuh` | Capacity, BTU/h (stage 1 is low fire on a two-stage furnace)       |
-| `heater_startup_secs`                            | On-delay before the furnace delivers heat, s                       |
-| `high_fire_start_secs`                           | Seconds of forced high fire at each cycle start (house 28 only), s |
+The file holds source information only: the thermostat-to-equipment mapping
+and the manufacturer's rated (sea-level) values.
+
+- **Derived values are computed at analysis time.** Output adjusted for the
+  house's elevation comes from `utils.equipment.load_equipment()` or
+  `adjusted_output_btuh()`, using each manufacturer's altitude rule.
+- **Where the values come from.** Sources and the online check of every unit
+  are in `context/equipment_specs.md`. The altitude rules are in
+  `context/altitude_derating.md`.
+
+| Column                                      | Meaning                                                                                                                            |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `house_id`, `thermostat_id`                 | House number and thermostat number (`data_thermostat_<n>.csv`)                                                                     |
+| `equipment_id`                              | Heating unit number within the house                                                                                               |
+| `heating_type`                              | `natural_gas_furnace` or `electric_resistance`                                                                                     |
+| `equipment_type`                            | `gas_furnace` or `packaged_gas_electric` (a rooftop or ground unit with gas heat and air conditioning)                             |
+| `manufacturer`, `model_number`              | Brand and model number                                                                                                             |
+| `furnace_stages`                            | `1`, `2`, or `modulating`                                                                                                          |
+| `stage_1_input_btuh`, `stage_1_output_btuh` | Rated gas input and heating output, BTU/h, of the single stage, or of low fire on a two-stage furnace (minimum rate if modulating) |
+| `stage_2_input_btuh`, `stage_2_output_btuh` | Rated gas input and heating output, BTU/h, of high fire (maximum rate if modulating); blank for single-stage                       |
+| `rated_afue`                                | Rated annual fuel utilization efficiency, as a fraction (0.80 = 80%)                                                               |
+| `on_delay`                                  | Seconds from the call for heat until the burner delivers heat (manufacturer's on-delay)                                            |
+| `high_fire_start_secs`                      | Seconds the furnace runs on high fire at the start of every cycle, whatever stage is called (houses 00005, 00028, and 00066), s    |
+
+Many two-stage furnaces pick their own stage: their thermostats log a single
+heating stage. `data/anomalies.md` lists them.
 
 ### `data/utility_bill/house_<house_id>/`
 
@@ -324,16 +352,19 @@ something, run it again to confirm the tree is clean.
 
 ### Layout
 
-| Path                      | Purpose                                                      |
-| ------------------------- | ------------------------------------------------------------ |
-| `data/metadata/`          | Homeowner survey responses (one row per house).              |
-| `data/thermostat/`        | Per-house thermostat CSVs, one folder per `house_id`.        |
-| `data/utility_bill/`      | Per-house gas-bill CSVs, one folder per `house_id`.          |
-| `notebooks/`              | Quarto notebooks.                                            |
-| `output/`                 | Built reports. Not committed.                                |
-| `Justfile`                | The `just` commands listed above.                            |
-| `fonts/`                  | TeX Gyre Termes, the font used in every PDF and figure.      |
-| `pyproject.toml`          | Python version and dependencies, including Quarto.           |
-| `uv.lock`                 | Exact dependency versions. Commit changes to it.             |
-| `_quarto.yml`             | Quarto project settings.                                     |
-| `.pre-commit-config.yaml` | Formatting and lint hooks run by `just check` and on commit. |
+| Path                      | Purpose                                                           |
+| ------------------------- | ----------------------------------------------------------------- |
+| `data/metadata/`          | Homeowner survey responses and elevation (one row per house).     |
+| `data/equipment/`         | Heating equipment specs per house and thermostat.                 |
+| `data/thermostat/`        | Per-house thermostat CSVs, one folder per `house_id`.             |
+| `data/utility_bill/`      | Per-house gas-bill CSVs, one folder per `house_id`.               |
+| `context/`                | Research notes with sources: equipment specs, altitude rules.     |
+| `utils/`                  | Python helpers for the notebooks (loading data, altitude derate). |
+| `notebooks/`              | Quarto notebooks.                                                 |
+| `output/`                 | Built reports. Not committed.                                     |
+| `Justfile`                | The `just` commands listed above.                                 |
+| `fonts/`                  | TeX Gyre Termes, the font used in every PDF and figure.           |
+| `pyproject.toml`          | Python version and dependencies, including Quarto.                |
+| `uv.lock`                 | Exact dependency versions. Commit changes to it.                  |
+| `_quarto.yml`             | Quarto project settings.                                          |
+| `.pre-commit-config.yaml` | Formatting and lint hooks run by `just check` and on commit.      |

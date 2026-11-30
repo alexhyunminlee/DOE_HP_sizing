@@ -20,15 +20,18 @@ has no smart thermostat.
 - **House 13:** a weaker, one-sided version of the same pattern.
 - **House 17:** thermostat 2 almost never calls for heat, and its space is
   warmed mostly while thermostat 1's furnace runs.
-- **Houses 50 and 58: staging unknown.** Both furnaces are two-stage, but
-  their thermostats log a single heating stage, so runtime can't be split
-  between low and high fire. Something other than the thermostat picks the
-  stage (house 50's zone panel, or the furnace's own control), and its rule
-  isn't known.
-  - Heat delivered can only be bracketed: all runtime at low fire or all at
-    high fire. That's 36,000–54,000 BTU/h for house 50 and 38,000–58,000 for
-    house 58, so the high end is 50–53% above the low end.
-  - Details are in each house's entry.
+- **Furnaces that pick their own stage.** These two-stage furnaces have
+  thermostats that log a single heating stage: houses 4, 5, 12, 13, 16, 35,
+  37, 43, 50, 52, 58, 69, and 70. House 26's furnace modulates, also with a
+  single-stage thermostat.
+  - Something other than the thermostat picks the firing rate: the furnace's
+    own control, or house 50's zone panel. Its rule isn't known, so runtime
+    can't be split between low and high fire.
+  - Heat delivered can only be bracketed between all runtime at low fire and
+    all at high fire. High fire is typically 50–65% above low fire; see
+    `equipment.csv`.
+  - Twelve other two-stage furnaces do log stage 2 (see "Equipment checks
+    that came back clean").
 - **House 72: what changed in December 2024.** The thermostat's staging and the
   effect of stage 2 both changed in early December 2024, not at the
   2024-08-01 cutoff in the MATLAB script. The data can't say whether the
@@ -61,9 +64,13 @@ has no smart thermostat.
   on stage 2: every row with 300 s of stage 2 also has 300 s of stage 1. Low-fire
   time is `heat_stage_1_sec - heat_stage_2_sec`. Cooling stages work the same
   way.
-- **Default heater startup.** Where the MATLAB script set the startup to 0 s,
-  `equipment.csv` uses the 35 s default: houses 2, 3, 32, 35, 36, 37, 41, 47,
-  50, 53, 63, 66, 68.
+- **Equipment specs.** `equipment.csv` now holds rated values from the
+  equipment spec workbook, checked online unit by unit.
+  - This includes the manufacturer on-delay (`on_delay`), which replaces the
+    MATLAB scripts' heater startup times.
+  - Sources, corrections, and unverified units are in
+    `context/equipment_specs.md`.
+  - Output at altitude is computed by `utils/equipment.py`.
 - **Indoor temperature.** `indoor_temp_f` is the ecobee's current temperature,
   the value it controls on: the average of the sensors assigned to the current
   comfort setting. `thermostat_temp_f` is the thermostat's own sensor.
@@ -215,7 +222,8 @@ Every house with an ecobee export (all but 23 and 74) was scanned on
 - No aux heat or heat pump columns, so no heat pumps.
 - Only standard furnace and AC system modes.
 - No single-stage equipment whose thermostat logs stage 2.
-- Every two-stage furnace except houses 50 and 58 logs stage 2.
+- Twelve two-stage furnaces log stage 2 (table below). Thirteen others, and
+  house 26's modulating furnace, don't (see "Open questions").
 
 Share of heating time on stage 2, for the two-stage houses that log it:
 
@@ -243,7 +251,7 @@ temperature feed at zero lag).
 
 | House | Thermostats | `equipment.csv`              | Test result                                         |
 | ----- | ----------- | ---------------------------- | --------------------------------------------------- |
-| 13    | 2           | separate, 76,000 each        | one-sided: zone 1 slows, zone 2 doesn't (see entry) |
+| 13    | 2           | separate, identical units    | one-sided: zone 1 slows, zone 2 doesn't (see entry) |
 | 17    | 2           | separate, 53,000 and 72,000  | zone 2 rarely heats on its own (see entry)          |
 | 20    | 2           | separate, 48,700 each        | consistent with separate                            |
 | 22    | 2           | separate, 72,000 each        | fits neither pattern (see entry)                    |
@@ -340,6 +348,14 @@ from the regression. The pattern is the same.
 - Both look like cold air reaching the thermostat, for example from a nearby
   door or window, rather than an equipment problem.
 
+### House 5
+
+- **Two-stage furnace that picks its own stage** (Johnson Controls TM9Y,
+  50,000 / 77,000 BTU/h output). The thermostat logs one stage.
+- **High-fire start.** Per the equipment specs, the furnace runs on high fire
+  for 20 s after the on-delay at every start, whatever stage is called.
+  `equipment.csv` has `high_fire_start_secs` 20.
+
 ### House 6
 
 - MATLAB had stage 1 (96,700 BTU/h) larger than stage 2 (62,855). Swapped in
@@ -363,13 +379,15 @@ from the regression. The pattern is the same.
 
 ### House 12
 
-- MATLAB set a 20 s heater startup, but this house's loader didn't apply it.
-  `equipment.csv` has 20 s.
+- Two-stage furnace (Carrier 59TP6, 38,000 / 58,000 BTU/h output), but the
+  thermostat logs one stage, so the furnace picks the stage.
 
 ### House 13
 
-- Recorded as two separate 76,000 BTU/h furnaces, because the MATLAB script
-  summed them.
+- **Two separate, identical furnaces,** one per thermostat (confirmed). Each is
+  a two-stage Bosch BGH96M080B3B (49,000 / 76,000 BTU/h output).
+  - The equipment workbook lists the model once.
+  - Neither thermostat logs stage 2, so each furnace picks its own stage.
 - **Zone 1:** heating alone, it warms about 5.7 °F/h. When zone 2 is also
   heating flat out, that drops to about 2.1 °F/h. The drop holds in steady
   periods with no setpoint change. While zone 1 is idle, it cools about
@@ -384,9 +402,7 @@ from the regression. The pattern is the same.
 
 ### House 14
 
-- Older MATLAB script variant with a single capacity; recorded as single-stage.
-  House 28 used the same variant and turned out to be two-stage. House 14's
-  thermostat has no stage 2 column, so the data can't confirm either way.
+- Single-stage, per the equipment specs (Nordyne FG6RC, 92,000 BTU/h output).
 - `dm_offset` is kept (see the README). It's non-zero on 16 days in
   January–February 2024, most often 16:00–20:00. `heat_setpoint_f` doesn't
   include it.
@@ -448,20 +464,29 @@ from the regression. The pattern is the same.
 - MATLAB had the stages reversed (47,000 / 32,000). Swapped: stage 1 is 32,000
   and stage 2 is 47,000.
 
+### House 26
+
+- **Modulating furnace** (Goodman GMVM97). It fires anywhere from
+  38,800 to 77,600 BTU/h output, with a single-stage thermostat.
+  - `equipment.csv` stores the minimum rate as stage 1 and the maximum as
+    stage 2, with `furnace_stages` set to `modulating`.
+  - The firing rate isn't logged, so heat delivered can only be bracketed.
+
 ### House 27
 
 - `dehumidify_setpoint_pct` and `dehumidifier_sec` are kept (see the README).
 
 ### House 28
 
-- **Two-stage, 49,000 / 68,000 BTU/h.** MATLAB treated it as single-stage
-  68,000, through the older single-capacity script variant, which overstates
-  heat during low-fire time.
+- **Two-stage, 47,040 / 68,000 BTU/h output** (49,000 / 70,000 input). MATLAB
+  treated it as single-stage 68,000, through the older single-capacity script
+  variant, which overstates heat during low-fire time.
 - **High-fire start.** Per the equipment specs, the furnace runs on high fire
   for 20 s after the on-delay, whatever stage the thermostat calls for. The
   thermostat doesn't log this, so it has to be modeled from cycle starts.
-  `equipment.csv` has `heater_startup_secs` 33 (an estimate) and
-  `high_fire_start_secs` 20.
+  `equipment.csv` has `on_delay` 33 and `high_fire_start_secs` 20.
+- At 5,397 ft, output is about 78% of rating (see
+  `context/altitude_derating.md`).
 - The thermostat logs real stage 2 calls: 183 intervals, 1.7% of heating time.
 
 ### House 30
@@ -553,8 +578,11 @@ from the regression. The pattern is the same.
 
 ### House 50
 
-- **Three thermostats, one two-stage furnace (36,000 / 54,000 BTU/h)** behind a
-  zone panel. `equipment_id` is 1 for all three.
+- **Three thermostats, one two-stage furnace** behind a zone panel.
+  `equipment_id` is 1 for all three.
+  - The furnace is a Carrier 58CVA070, 35,000 / 54,000 BTU/h output.
+  - Carrier's rating for low fire is 35,000. The CSV had 36,000 from the plan,
+    so the UA estimates below were computed with that.
 - **The shared-furnace test confirms sharing.**
   - Every zone warms much slower when another zone heats at the same time:
     44–50% slower for zone 1, 23% (with zone 1) and 103% (with zone 3) for
@@ -571,8 +599,8 @@ from the regression. The pattern is the same.
     per-interval maximum is a close lower bound (13.5 h vs at most 13.7 h on
     the coldest day). Summing the three would overcount (16.2 h).
   - The stage is the main uncertainty. On the coldest 10 days, the implied
-    whole-house UA is about 450 BTU/h·°F if all runtime is low fire and about
-    690 if all is high fire.
+    whole-house UA is about 450 BTU/h·°F if all runtime is low fire (about 440
+    with the 35,000 rating) and about 690 if all is high fire.
   - Two or more zones call at once in 14% of heating intervals, and zone panels
     often stage up then.
 
@@ -601,6 +629,22 @@ from the regression. The pattern is the same.
 - **February 2025 is almost entirely missing:** one 27-day gap, from 2025-02-01
   23:00 to 2025-02-28 23:00.
 - Both are left as they are. Usable data: January and March 2025 (17,877 rows).
+
+### House 66
+
+- **Packaged gas/electric unit, two-stage** (York PCG6, 66,000 / 101,000
+  BTU/h output). The thermostat logs stage 2.
+- **High-fire start.** Per the equipment specs, it runs on high fire for 10 s
+  after the on-delay at every start. `equipment.csv` has
+  `high_fire_start_secs` 10.
+- **Timer stage-up.** The unit's control has a jumper that can stage up to
+  high fire 10, 15, or 20 minutes into a low-fire call. The factory setting
+  isn't known.
+  - York's instructions say to set it OFF when a two-stage thermostat is
+    used, and this one is two-stage.
+  - If it was left on, some high-fire time isn't logged as stage 2.
+- **Elevation is approximate** (city level, about 5,290 ft), and output at
+  that elevation is about 79% of rating.
 
 ### House 67
 
@@ -635,7 +679,8 @@ from the regression. The pattern is the same.
   - It was switched to heat at 10:15. The house warmed to 65.9 °F by 10:40 and
     heated normally afterwards.
 - **Large furnace for the load:** about 18% runtime below 20 °F outdoors, and
-  21% over the coldest five days (around 5 °F).
+  21% over the coldest five days (around 5 °F). The furnace is a Daikin
+  AM9S96, 60,000 input / 57,660 BTU/h output. The MATLAB-era CSV had 100,000.
 - **`fan_sec` is low while heating** (mean 102 s per full-heat interval), as in
   22 other thermostats (see "Fan runtime").
 
