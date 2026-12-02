@@ -77,10 +77,9 @@ What each source says:
   - A Rheem product manager says most Rheem furnaces, including the R96V,
     need a 4% derate per 1,000 ft when installed above 2,000 ft, and the
     R97V/R98V need 2%.
-  - The R96V installation manual couldn't be retrieved (the copies found
-    were over the size limit, blocked, or refused). Counting from sea level
-    follows the NFPA 54 rule Rheem's manuals reference. Verify this against
-    the manual.
+  - The R96V installation manual isn't among the sources. Counting from sea
+    level follows the NFPA 54 rule Rheem's manuals reference; the R96V manual
+    would confirm it.
 - **A6, Lennox ML180UHE(K) installation instructions 508541-01, Table 17, and
   ML180UHVK installation instructions 508547-01, Table 21 (both 2025):**
   - Natural-gas manifold pressure (in. w.c.) by altitude band:
@@ -118,21 +117,16 @@ What each source says:
 
 ## Houses above 2,000 ft
 
-| House | Unit                       | Elevation (ft) | Rule                    | Factor | Workbook factor |
-| ----- | -------------------------- | -------------- | ----------------------- | ------ | --------------- |
-| 10    | Carrier 59SC5B060          | 5,030          | `carrier_59sc5_2pct`    | 0.899  | 0.879           |
-| 15    | American Standard AUH1B080 | 3,996          | `trane_uh1_dh1_4pct`    | 0.840  | 0.920           |
-| 28    | Rheem R96VA070             | 5,397          | `rheem_r96v_4pct`       | 0.784  | 0.864           |
-| 29    | Payne PG8MAA036070         | 2,703          | `payne_pg8m_4pct`       | 0.892  | 0.972           |
-| 41    | Lennox ML180UH110          | 6,035          | `lennox_ml180_manifold` | 0.828  | 0.839           |
-| 64    | Goodman GPG1425060         | 2,389          | `goodman_gpg_natural`   | 0.957  | 0.984           |
-| 66    | York PCG6B601252           | ~5,290         | `york_pcg6_4pct`        | 0.788  | 0.868           |
-| 69    | Lennox G60UH-48C-110       | 6,035          | `lennox_g60uh_natural`  | 0.895  | 0.839           |
-
-The workbook factor is `1 − 0.04 × (elevation − 2,000) / 1,000`. It counts
-from 2,000 ft instead of sea level, and it applies 4% to every model. That
-understates the derate for the 4% models and overstates it for the Carrier
-59SC5 and the units that aren't adjusted.
+| House | Unit                       | Elevation (ft) | Rule                    | Factor |
+| ----- | -------------------------- | -------------- | ----------------------- | ------ |
+| 10    | Carrier 59SC5B060          | 5,030          | `carrier_59sc5_2pct`    | 0.899  |
+| 15    | American Standard AUH1B080 | 3,996          | `trane_uh1_dh1_4pct`    | 0.840  |
+| 28    | Rheem R96VA070             | 5,397          | `rheem_r96v_4pct`       | 0.784  |
+| 29    | Payne PG8MAA036070         | 2,703          | `payne_pg8m_4pct`       | 0.892  |
+| 41    | Lennox ML180UH110          | 6,035          | `lennox_ml180_manifold` | 0.828  |
+| 64    | Goodman GPG1425060         | 2,389          | `goodman_gpg_natural`   | 0.957  |
+| 66    | York PCG6B601252           | ~5,290         | `york_pcg6_4pct`        | 0.788  |
+| 69    | Lennox G60UH-48C-110       | 6,035          | `lennox_g60uh_natural`  | 0.895  |
 
 All other houses are at or below 2,000 ft, so their factor is 1.0.
 

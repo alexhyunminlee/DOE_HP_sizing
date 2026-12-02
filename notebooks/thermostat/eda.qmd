@@ -75,8 +75,8 @@ timestep_secs = timestep_mins * 60
 timestep = pd.Timedelta(minutes=timestep_mins)
 window_length = pd.Timedelta(days=4)
 # Used only when the file has no uninterrupted 4-day stretch.
-fallback_start = 49  # MATLAB index 50
-fallback_end = 900  # MATLAB index 900, inclusive
+fallback_start = 49  # the 50th row
+fallback_end = 900  # through the 900th row
 
 
 print(f"House {int(house_id):05d}: {len(files)} file(s)\n")

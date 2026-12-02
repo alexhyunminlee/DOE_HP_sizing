@@ -73,8 +73,8 @@ from utils.utils import (
 TIMESTEP = pd.Timedelta(minutes=5)
 TIMESTEP_SECS = TIMESTEP.total_seconds()
 INTERVALS_PER_DAY = int(pd.Timedelta(days=1) / TIMESTEP)
-# Used where equipment.csv has no on-delay: the MATLAB scripts' heater start-up
-# time, which is also the median on-delay in equipment.csv.
+# Used where equipment.csv has no on-delay: the median on-delay in
+# equipment.csv.
 DEFAULT_ON_DELAY_SECS = 35.0
 HEATING_MODES = ("heatStage1On", "heatStage2On")
 HEATING_SETTINGS = ("heat", "auto")

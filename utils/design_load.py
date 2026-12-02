@@ -1,4 +1,4 @@
-"""Heating design load estimated from nightly averages, following the MATLAB scripts.
+"""Heating design load estimated from nightly averages.
 
 The pipeline has five steps:
 
@@ -10,31 +10,25 @@ The pipeline has five steps:
    difference (ΔT) that minimizes the overall RMSE of a two-part model, a
    constant below and a straight line above, as the utility-bill notebook
    does (``utils.bill.find_optimal_threshold``). Only nights above it, where
-   heat supply rises with ΔT, are fitted. This replaces MATLAB's runtime
-   cutoff.
+   heat supply rises with ΔT, are fitted.
 4. ``fit_1r1c``: fit heat supply = UA x ΔT - internal gains by least squares
-   with both coefficients non-negative (MATLAB ``lsqlin`` with zero lower
-   bounds). No outliers are removed.
+   with both coefficients non-negative. No outliers are removed.
 5. ``predict_design_load``: extrapolate the fit to the design ΔT with a 95%
    prediction interval.
 
 ``analyze_house`` runs steps 2-5 for each heat series.
 
 Each house's method, night window, and design temperatures are in
-``data/metadata/design_load_settings.csv``, copied from its MATLAB script:
+``data/metadata/design_load_settings.csv``:
 
-- **Setback** (``Step3b_Nighttime_Setback.m``): a night starts at the first
+- **Setback**: a night starts at the first
   interval at or after the window start in which the heater is off, and runs
   to the first interval after the window end. Nights shorter than 60
   intervals (5 h) are dropped.
-- **Constant setpoint** (``Step3a_Constant_Setpoint.m``): within the window, a
+- **Constant setpoint**: within the window, a
   night runs from the interval before the first heating cycle starts to the
   interval in which the last one starts, so it covers whole cycles. Nights
   shorter than 36 intervals (3 h) are dropped.
-
-Unlike most of the MATLAB setback scripts, which averaged by calendar date and
-so mixed one night's evening with the previous night's morning, each night's
-segment is averaged as one point.
 """
 
 from __future__ import annotations
@@ -63,12 +57,12 @@ DESIGN_COLOR = "darkorange"
 TIMESTEP = pd.Timedelta(minutes=5)
 Method = Literal["setback", "constant_setpoint"]
 
-# Minimum night length (intervals) from the MATLAB scripts.
+# Minimum night length, in 5-minute intervals.
 MIN_INTERVALS = {"setback": 60, "constant_setpoint": 36}
 # The balance-point split leaves at least this many nights to fit.
 MIN_NIGHTS_ABOVE = 3
 BELOW_COLOR = "darkgrey"
-# House 00023's MATLAB script counts its metered heater as on above 1 kW.
+# House 00023's metered heater counts as on above 1 kW.
 METERED_ON_KW = 1.0
 # Columns a 5-minute interval needs to be used.
 REQUIRED = [
@@ -151,7 +145,7 @@ def _night_segment(
             position += 1
         if position >= len(times) or times[position] >= end:
             return None
-        # MATLAB keeps the first interval after the window end.
+        # The segment includes the first interval after the window end.
         last = int(np.searchsorted(times, np.datetime64(end + TIMESTEP), "right")) - 1
         return (position, last) if last > position else None
     stop = int(np.searchsorted(times, np.datetime64(end), "right"))
@@ -168,7 +162,7 @@ def nightly_averages(data: pd.DataFrame, settings: DesignSettings) -> pd.DataFra
     """One row per night in the record: its segment, averages, and length check.
 
     Intervals without heat supplied, indoor, or outdoor temperature, or inside
-    an exclusion window, are left out first, as MATLAB's ``rmmissing`` did.
+    an exclusion window, are left out first.
     ``dropped`` is "too short" for nights under the method's minimum length
     and "" for complete nights, which go on to ``balance_point``.
     """
@@ -355,7 +349,7 @@ class Fit1R1C:
     def prediction_std_kw(self, delta_temp_c: np.ndarray) -> np.ndarray:
         """Standard error of a new night's heat supply at each temperature difference.
 
-        The same as MATLAB's ``sqrt(MSE * (1 + 1/n + (x - mean)^2 / Sxx))``.
+        ``sqrt(MSE * (1 + 1/n + (x - mean)^2 / Sxx))``.
         """
         fitted = self.design_matrix(self.delta_temp_c)
         residuals = self.heat_supply_kw - fitted @ self.coefficients
@@ -379,8 +373,8 @@ def fit_1r1c(nightly: pd.DataFrame, heat_column: str, alpha: float = 0.05) -> Fi
     """Fit the 1R1C model once to every night given.
 
     ``heat_column`` is the heat-supply series to fit, e.g.
-    ``heat_supplied_low_fire_kw``. Both coefficients are bounded at zero, as
-    in MATLAB's ``lsqlin`` call. The F-test compares the fit against
+    ``heat_supplied_low_fire_kw``. Both coefficients are bounded at zero. The
+    F-test compares the fit against
     predicting the mean heat supply at significance ``alpha``.
 
     Raises ValueError if fewer than three nights, or no spread in temperature

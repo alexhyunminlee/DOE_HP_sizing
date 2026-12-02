@@ -109,8 +109,7 @@ print(
     "series of heat supplied, indoor temperature, and weather (Sections 1–5), "
     "averages that series over each night (Section 6), and fits a 1R1C model to "
     "the nightly averages, extrapolated to the design condition with a 95% "
-    "prediction interval (Section 7). The method follows the MATLAB analysis "
-    "scripts.\n"
+    "prediction interval (Section 7).\n"
 )
 
 # --- Equipment -------------------------------------------------------------
@@ -477,7 +476,7 @@ if settings.method == "setback":
     print(
         f"House {house_id:05d} has a nighttime setback, so it uses the setback "
         "method "
-        f"(MATLAB `Step3b_Nighttime_Setback.m`) with its night window, {window}. "
+        f"with its night window, {window}. "
         f"Each night starts at the first interval at or after {settings.window_start} "
         f"in which the heater is off, and runs to the first interval after "
         f"{settings.window_end}. Nights shorter than {settings.min_intervals} "
@@ -487,7 +486,7 @@ else:
     print(
         f"House {house_id:05d} keeps a constant setpoint, so it uses the "
         "constant-setpoint "
-        f"method (MATLAB `Step3a_Constant_Setpoint.m`) with its night window, "
+        f"method with its night window, "
         f"{window}. Each night runs from the interval before the first heating "
         "cycle starts to the interval in which the last one starts, so it covers "
         f"whole cycles. Nights shorter than {settings.min_intervals} intervals "
@@ -496,8 +495,8 @@ else:
 print(
     "Each night's segment is averaged into one point. Intervals missing heat, "
     "indoor, or outdoor temperature, or inside an exclusion window, are left out "
-    "first. The window and design temperatures come from the MATLAB script for "
-    f"house {house_id:05d} (`data/metadata/design_load_settings.csv`).\n"
+    "first. The window and design temperatures are in "
+    "`data/metadata/design_load_settings.csv`.\n"
 )
 print(
     "**Balance point.** On nights near or above the house's balance point, "
@@ -552,7 +551,7 @@ print("## 1R1C fit and design load\n")
 print(
     "The 1R1C model, heat supply = UA × ΔT − internal gains, is fitted to the "
     f"nightly averages of house {house_id:05d} above the balance point by least squares "
-    "with both coefficients non-negative (as MATLAB's `lsqlin`), then "
+    "with both coefficients non-negative, then "
     "extrapolated to the design condition: "
     f"{settings.design_indoor_temp_f:.0f} °F indoors and "
     f"{settings.design_outdoor_temp_f:.0f} °F outdoors, a ΔT of "

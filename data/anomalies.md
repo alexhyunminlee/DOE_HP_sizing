@@ -1,22 +1,18 @@
 # House data anomalies
 
-Equipment, control, and data-quality issues found while preparing each house's
-thermostat data. Read a house's entry before analyzing it.
+Equipment, control, and data-quality issues in each house's data, and how to
+handle them. Read a house's entry before analyzing it.
 
 - House numbers match `data/metadata/survey.csv`.
 - "Thermostat N" means `data/thermostat/house_#####/data_thermostat_N.csv`.
 - Equipment specs are in `data/equipment/equipment.csv`.
 - Times are local, as in the data files.
 
-Status (updated 2026-11-30): all houses are processed except house 74, which
-has no smart thermostat.
-
 ## Open questions
 
 - **House 22:** the thermostats don't behave like two independent units, each
-  heating its own zone (see "Shared-furnace test" and the entry). The
-  equipment count (two units) is as confirmed; the question is which spaces
-  each unit actually heats.
+  heating its own zone (see "Shared-furnace test" and the entry). It has two
+  units; the question is which spaces each unit actually heats.
 - **House 13:** a weaker, one-sided version of the same pattern.
 - **House 17:** thermostat 2 almost never calls for heat, and its space is
   warmed mostly while thermostat 1's furnace runs.
@@ -31,11 +27,10 @@ has no smart thermostat.
     all at high fire. High fire is typically 50–65% above low fire; see
     `equipment.csv`.
   - Twelve other two-stage furnaces do log stage 2 (see "Equipment checks
-    that came back clean").
+    in the data").
 - **House 72: what changed in December 2024.** The thermostat's staging and the
-  effect of stage 2 both changed in early December 2024, not at the
-  2024-08-01 cutoff in the MATLAB script. The data can't say whether the
-  furnace was replaced, repaired, or rewired. Whole-day runtime doesn't
+  effect of stage 2 both changed in early December 2024. The data can't say
+  whether the furnace was replaced, repaired, or rewired. Whole-day runtime doesn't
   support stage 2 delivering 93,000 BTU/h against 60,000 on stage 1. See the
   entry.
 - **Fuel:** one house heats with propane, but which one is unknown. Every
@@ -44,19 +39,15 @@ has no smart thermostat.
 
 ## Applies to every house
 
-- **Duplicate rows removed.** Each ecobee export covers one month, so days where
-  two exports overlap appeared twice, identical in every column. The first copy
-  is kept.
-- **DST hour kept.** Rows that share a timestamp but differ (01:00–01:55 at the
-  November fall-back, e.g. 2024-11-03) are real readings, so timestamps aren't
-  unique on those days.
-- **Personal information dropped.** Motion and occupancy columns, room names,
-  and `Program Mode` (schedule names that reveal when people are home) are
-  removed. So there's no schedule information beyond the setpoints.
-- **Remote sensors** are numbered `remote_sensor_1_temp_f`, … in the raw
-  file's column order. Some sit in unconditioned spaces (clear cases: houses 30
-  and 48). Many are blank for part of the record, because sensors were added or
-  removed partway through.
+- **Timestamps** are unique, except at the November fall-back (01:00–01:55,
+  e.g. 2024-11-03): both copies of that hour are real readings, and they're
+  interleaved in the files, so they can't be told apart.
+- **No personal information.** There are no motion, occupancy, room-name, or
+  schedule-name columns, so there's no schedule information beyond the
+  setpoints.
+- **Remote sensors** are numbered `remote_sensor_1_temp_f`, …. Some sit in
+  unconditioned spaces (clear cases: houses 30 and 48). Many are blank for part
+  of the record, because sensors were added or removed partway through.
 - **Coverage.** Some exports cover two winters with the months between missing,
   which shows up as one gap of 150–300 days. That's not data loss within a
   heating season.
@@ -64,13 +55,10 @@ has no smart thermostat.
   on stage 2: every row with 300 s of stage 2 also has 300 s of stage 1. Low-fire
   time is `heat_stage_1_sec - heat_stage_2_sec`. Cooling stages work the same
   way.
-- **Equipment specs.** `equipment.csv` now holds rated values from the
-  equipment spec workbook, checked online unit by unit.
-  - This includes the manufacturer on-delay (`on_delay`), which replaces the
-    MATLAB scripts' heater startup times.
-  - Sources, corrections, and unverified units are in
-    `context/equipment_specs.md`.
-  - Output at altitude is computed by `utils/equipment.py`.
+- **Equipment specs.** `equipment.csv` has each unit's rated values and
+  manufacturer on-delay (`on_delay`). Their sources, and the units whose
+  values couldn't be verified, are in `context/equipment_specs.md`. Output at
+  altitude is computed by `utils/equipment.py`.
 - **Indoor temperature.** `indoor_temp_f` is the ecobee's current temperature,
   the value it controls on: the average of the sensors assigned to the current
   comfort setting. `thermostat_temp_f` is the thermostat's own sensor.
@@ -83,9 +71,6 @@ has no smart thermostat.
     equals remote sensor 2 alone, 3–5 °F below the other sensors.
   - House 42: on 16 winter mornings and nights, the reading dipped 1–5 °F
     during long heat calls while the thermostat's own sensor rose.
-  - For houses 33, 41, 43, and 46, the MATLAB scripts averaged further with
-    the thermostat or remote sensors, so results computed from these files will
-    differ slightly.
 - **Fan runtime.** `fan_sec` records the thermostat's fan call, not a
   measurement of the blower.
   - These 23 thermostats show the fan on in fewer than half of their
@@ -129,11 +114,9 @@ has no smart thermostat.
   - house 49: 9 h at about −7 °F.
 
   In stretches like these, heat delivered is a lower bound on the load, not the
-  load itself.
-
-  Houses 31 and 4 were listed here before. House 31's run was reduced output
-  (see "Time windows to exclude"). House 4's evenings were the sensor switch
-  described under "Indoor temperature".
+  load itself. (House 31's long full-on run is a heating failure, under "Time
+  windows to exclude", and house 4's evening dips are the sensor switch under
+  "Indoor temperature".)
 
 ## Time windows to exclude
 
@@ -179,18 +162,15 @@ same windows are in `data/metadata/exclusion_windows.csv`, which
 In both house 4 windows, the furnace ran flat out because the chilled
 thermostat reading pulled the average below setpoint.
 
-### How the windows were found
+### What these windows cover, and what isn't excluded
 
-Every thermostat with an ecobee export was scanned on 2026-11-30:
+The windows come from looking for long heat calls: stretches of 2 hours or
+more with heat on at least 90% of the time while the house cooled, and
+stretches of 4 hours or more fully on in weather where the furnace is usually
+on at most half the time. A failure the occupants handled quickly, or an open
+window while the heat was off, wouldn't be listed.
 
-- **Scan 1:** every stretch of at least 2 hours with heat on at least 90% of
-  the time, during which `indoor_temp_f` or `thermostat_temp_f` fell at least
-  1.5 °F.
-- **Scan 2:** every stretch of at least 4 hours fully on, in weather where that
-  furnace normally runs at most half the time and is rarely on for a full hour.
-- Each candidate was then read at 5-minute resolution, sensor by sensor.
-
-These candidates were checked and **not** excluded:
+These events look similar but are normal, so they **aren't** excluded:
 
 - **Deep cold,** in line with how hard that furnace normally runs:
   - house 42 (2024-01-14 afternoon, 2024-01-15, 2025-01-21);
@@ -215,14 +195,9 @@ These candidates were checked and **not** excluded:
   - house 71, 2024-03-01 12:40–14:40, at 42 °F: the thermostat sensor fell
     1 °F during a 2-hour call, and the remote sensor didn't.
 
-The scans only find problems during long heat calls. A failure the occupants
-noticed and handled quickly, or an open window while the heat was off, wouldn't
-show up.
+## Equipment in the data
 
-## Equipment checks that came back clean
-
-Every house with an ecobee export (all but 23 and 74) was scanned on
-2026-11-29:
+Across every house with an ecobee export (all but 23 and 74):
 
 - No aux heat or heat pump columns, so no heat pumps.
 - Only standard furnace and AC system modes.
@@ -333,8 +308,6 @@ from the regression. The pattern is the same.
     0.8–4.9 °F.
   - From about 20:30–21:30, the reading equals remote sensor 2 alone, so the
     evening comfort setting averages fewer sensors.
-  - These evenings were listed before as the furnace (84,000 BTU/h) at
-    capacity. They aren't evidence of that.
 - **Thermostat sensor chilled, 2024-12-09 11:30–15:30** (exclude from
   indoor-temperature analysis):
   - The thermostat's own sensor dropped from 69.2 to 62.2 °F within 30 minutes
@@ -363,24 +336,18 @@ from the regression. The pattern is the same.
 
 ### House 6
 
-- MATLAB had stage 1 (96,700 BTU/h) larger than stage 2 (62,855). Swapped in
-  `equipment.csv`: stage 1 is 62,855 and stage 2 is 96,700.
 - One 31-day gap.
 
 ### House 7
 
-- Two remote-sensor columns were dropped by decision even though they weren't
-  empty. One covered the whole 2024–25 heating season (42,795 of 135,648 raw
-  rows); the other covered about three weeks. Three remote sensors remain.
-- `indoor_temp_f` may still include the dropped sensors in its average.
+- **`indoor_temp_f` may average sensors that aren't in the file.** The house
+  had two more remote sensors than the file's three, one of them reporting
+  through the whole 2024–25 heating season.
 
 ### House 8
 
-- MATLAB had the stages reversed (53,000 / 35,000). Swapped: stage 1 is 35,000
-  and stage 2 is 53,000.
-- One remote-sensor column was dropped by decision even though it had about a
-  year of readings (33,141 of 53,856 raw rows). `indoor_temp_f` may still
-  include it in its average.
+- **`indoor_temp_f` may average a sensor that isn't in the file:** a remote
+  sensor that reported for about a year.
 
 ### House 12
 
@@ -390,9 +357,8 @@ from the regression. The pattern is the same.
 ### House 13
 
 - **Two separate, identical furnaces,** one per thermostat (confirmed). Each is
-  a two-stage Bosch BGH96M080B3B (49,000 / 76,000 BTU/h output).
-  - The equipment workbook lists the model once.
-  - Neither thermostat logs stage 2, so each furnace picks its own stage.
+  a two-stage Bosch BGH96M080B3B (49,000 / 76,000 BTU/h output). Neither
+  thermostat logs stage 2, so each furnace picks its own stage.
 - **Zone 1:** heating alone, it warms about 5.7 °F/h. When zone 2 is also
   heating flat out, that drops to about 2.1 °F/h. The drop holds in steady
   periods with no setpoint change. While zone 1 is idle, it cools about
@@ -408,9 +374,9 @@ from the regression. The pattern is the same.
 ### House 14
 
 - Single-stage, per the equipment specs (Nordyne FG6RC, 92,000 BTU/h output).
-- `dm_offset` is kept (see the README). It's non-zero on 16 days in
+- **Demand Management adjustments** (`dm_offset`, see the README) on 16 days in
   January–February 2024, most often 16:00–20:00. `heat_setpoint_f` doesn't
-  include it.
+  include them.
 
 ### House 17
 
@@ -422,18 +388,16 @@ from the regression. The pattern is the same.
   zone 1's furnace runs, against cooling 0.5 °F/h otherwise.
 - **When zone 2 does heat,** it warms about 19 °F/h, which points to a small
   space. All its sustained calls happened while zone 1 was also heating.
-- Remote-sensor columns that were blank in every row were dropped, so neither
-  thermostat has remote sensors.
+- Neither thermostat has remote-sensor data.
 
 ### House 18
 
-- The raw export has no cool setpoint, so `cool_setpoint_f` is missing.
+- The file has no `cool_setpoint_f`.
 - Record covers 15 days only (2025-02-16 to 2025-03-03).
 
 ### House 22
 
-- Two separate units of the same model and capacity (72,000 BTU/h), as
-  confirmed. The MATLAB script had treated them as one shared furnace.
+- Two separate units of the same model and capacity (72,000 BTU/h).
 - **What the data show:**
   - Thermostat 1's unit warms both zones: zone 1 about 2.2 °F/h, and an idle
     zone 2 about 1.6 °F/h.
@@ -450,29 +414,18 @@ from the regression. The pattern is the same.
   per-zone analysis would be.
 - Thermostat 2 heats only 0.5 h/day in winter, and its space stays at or above
   setpoint 90% of the time.
-- Both thermostats log cool stage 2 (kept).
+- Both thermostats log cool stage 2.
 
 ### House 23
 
-- **Electric resistance heat,** measured directly. There's no ecobee export;
-  the measured file was converted by a script in `dev/`. The output has 7
-  columns.
-- **`Fan_kW` dropped:** it was exactly 0.563 × `Heat_kW` in every row, so it
-  isn't a separate measurement.
-- **Timestamps kept as recorded (local time).** The MATLAB script's +5 h shift
-  would misalign them with the weather data. The setpoint was recorded in °C
-  and is converted to °F.
-- Record covers 8 days only (2024-11-27 to 2024-12-05).
-- **No outdoor temperature in the record.** It comes from the hourly ERA5 file
-  the MATLAB analysis used, converted by a script in `dev/` to
-  `data/utility_bill/house_00023/weather_data.csv` with its location column
-  removed. Both files are in local time (the weather file's UTC offset is
-  −5 h, which is standard time in late November).
-
-### House 25
-
-- MATLAB had the stages reversed (47,000 / 32,000). Swapped: stage 1 is 32,000
-  and stage 2 is 47,000.
+- **Electric resistance heat,** measured directly, not an ecobee export. Its
+  file has its own 7 columns (see the README); heat supplied is the measured
+  power.
+- Record covers 8 days only (2024-11-27 to 2024-12-05), so the design-load fit
+  rests on a handful of nights.
+- **No outdoor temperature in the record.** Outdoor temperature comes from ERA5
+  weather (`data/utility_bill/house_00023/weather_data.csv`, the same data as
+  `data/weather/thermostat/house_00023.csv`), in local time like the record.
 
 ### House 26
 
@@ -484,13 +437,12 @@ from the regression. The pattern is the same.
 
 ### House 27
 
-- `dehumidify_setpoint_pct` and `dehumidifier_sec` are kept (see the README).
+- Has a dehumidifier (`dehumidify_setpoint_pct`, `dehumidifier_sec`; see the
+  README).
 
 ### House 28
 
-- **Two-stage, 47,040 / 68,000 BTU/h output** (49,000 / 70,000 input). MATLAB
-  treated it as single-stage 68,000, through the older single-capacity script
-  variant, which overstates heat during low-fire time.
+- **Two-stage, 47,040 / 68,000 BTU/h output** (49,000 / 70,000 input).
 - **High-fire start.** Per the equipment specs, the furnace runs on high fire
   for 20 s after the on-delay, whatever stage the thermostat calls for. The
   thermostat doesn't log this, so it has to be modeled from cycle starts.
@@ -503,7 +455,7 @@ from the regression. The pattern is the same.
 
 - **Two remote sensors are probably in unconditioned spaces.** Remote sensor 1
   reads 14–134 °F, with about 22,000 readings outside 40–100 °F. Remote sensor
-  3 reads 30–98 °F. Both keep generic names.
+  3 reads 30–98 °F.
 
 ### House 31
 
@@ -524,8 +476,7 @@ from the regression. The pattern is the same.
   The day before the episode (2025-02-18) averaged 47% runtime at 9 °F.
 - **Interpretation.** The furnace apparently delivered much less heat than usual
   for about 22 hours; the cause is unknown. Runtime × capacity overstates heat
-  delivered in this window. It was listed before as the furnace at capacity,
-  which it wasn't.
+  delivered in this window.
 - **Possibly related, not excluded:** on 2025-01-16 06:30–08:00, at 20 °F, the
   house fell 1.8 °F while heating flat out. It recovered under full heat by
   09:30.
@@ -534,8 +485,9 @@ from the regression. The pattern is the same.
 
 - Data are from 2020 (2020-02-06 to 2020-03-22). Most other houses are
   2023–2025.
-- The raw export has no thermostat sensor columns, so `thermostat_temp_f` and
-  `thermostat_humidity_pct` are missing.
+- The file has no thermostat-sensor columns (`thermostat_temp_f`,
+  `thermostat_humidity_pct`), so the analysis uses `indoor_temp_f`; with no
+  remote sensors, that is the thermostat's own reading.
 
 ### House 39
 
@@ -564,7 +516,7 @@ from the regression. The pattern is the same.
   than that ~2 °F shortfall, so the furnace sits on low fire.
 - **Modeling.** Low fire roughly meets the load near 15 °F. In those stretches,
   heat delivered is a lower bound on the load, not the load itself.
-- Cool stage 2 is kept.
+- Logs cool stage 2.
 
 ### House 45
 
@@ -579,20 +531,13 @@ from the regression. The pattern is the same.
 
 - **Two remote sensors are probably in poorly conditioned spaces.** Remote
   sensor 4 tracks outdoor temperature (r = 0.98, 15–118 °F). Remote sensor 6
-  reads 33–99 °F (r = 0.89 with outdoor). Both keep generic names.
-
-### House 49
-
-- Remote sensors 2 and 3 were empty in every row and were dropped. One remote
-  sensor remains.
+  reads 33–99 °F (r = 0.89 with outdoor).
 
 ### House 50
 
 - **Three thermostats, one two-stage furnace** behind a zone panel.
   `equipment_id` is 1 for all three.
   - The furnace is a Carrier 58CVA070, 35,000 / 54,000 BTU/h output.
-  - Carrier's rating for low fire is 35,000. The CSV had 36,000 from the plan,
-    so the UA estimates below were computed with that.
 - **The shared-furnace test confirms sharing.**
   - Every zone warms much slower when another zone heats at the same time:
     44–50% slower for zone 1, 23% (with zone 1) and 103% (with zone 3) for
@@ -609,17 +554,16 @@ from the regression. The pattern is the same.
     per-interval maximum is a close lower bound (13.5 h vs at most 13.7 h on
     the coldest day). Summing the three would overcount (16.2 h).
   - The stage is the main uncertainty. On the coldest 10 days, the implied
-    whole-house UA is about 450 BTU/h·°F if all runtime is low fire (about 440
-    with the 35,000 rating) and about 690 if all is high fire.
+    whole-house UA is about 440 BTU/h·°F if all runtime is low fire and about
+    690 if all is high fire.
   - Two or more zones call at once in 14% of heating intervals, and zone panels
     often stage up then.
 
 ### House 58
 
-- **Two-stage, 38,000 / 58,000 BTU/h.** The MATLAB values (single-stage 58,000)
-  had a typo.
-- **Stage 2 not logged.** The thermostat logs only stage 1 (the raw export has
-  no stage 2 column). The furnace or its controls pick the stage, so runtime
+- **Two-stage, 38,000 / 58,000 BTU/h.**
+- **Stage 2 not logged.** The thermostat logs only stage 1 (the file has no
+  stage 2 column). The furnace or its controls pick the stage, so runtime
   can't be split between low and high fire. Heat delivered is between 38,000
   and 58,000 BTU/h of runtime.
 
@@ -629,8 +573,10 @@ from the regression. The pattern is the same.
   `indoor_temp_f` in winter, 7.6 °F while heating, with the 95th percentile of
   the difference at 9.6 °F.
 - The temperature the thermostat controls on comes from the other sensors, so
-  the thermostat is probably near a heat source. Use `indoor_temp_f`, not
-  `thermostat_temp_f`, for this house.
+  the thermostat is probably near a heat source. The analysis uses
+  `thermostat_temp_f` for every house (see the README), so this house's indoor
+  temperature there is about 7 °F high; `indoor_temp_f` is the more
+  representative reading here.
 
 ### House 65
 
@@ -638,7 +584,7 @@ from the regression. The pattern is the same.
   has only about six days.
 - **February 2025 is almost entirely missing:** one 27-day gap, from 2025-02-01
   23:00 to 2025-02-28 23:00.
-- Both are left as they are. Usable data: January and March 2025 (17,877 rows).
+- Usable data: January and March 2025 (17,877 rows).
 
 ### House 66
 
@@ -661,8 +607,7 @@ from the regression. The pattern is the same.
 - **Two thermostats on one furnace** (63,000 BTU/h, single-stage). The
   shared-furnace test agrees strongly: zone 1's warming more than vanishes when
   zone 2 also heats (−156%), and zone 2's drops 73%.
-- Neither raw export has a cool setpoint, so `cool_setpoint_f` is missing from
-  both outputs.
+- Neither file has `cool_setpoint_f`.
 - **Thermostat 1's own sensor reads warm,** especially while heating: +3.3 °F
   above `indoor_temp_f` on average in winter, +6 °F while heating, and up to
   about 13 °F during long runs (86 °F against 73 °F on 2024-01-16).
@@ -690,14 +635,13 @@ from the regression. The pattern is the same.
     heated normally afterwards.
 - **Large furnace for the load:** about 18% runtime below 20 °F outdoors, and
   21% over the coldest five days (around 5 °F). The furnace is a Daikin
-  AM9S96, 60,000 input / 57,660 BTU/h output. The MATLAB-era CSV had 100,000.
+  AM9S96, 60,000 input / 57,660 BTU/h output.
 - **`fan_sec` is low while heating** (mean 102 s per full-heat interval), as in
   22 other thermostats (see "Fan runtime").
 
 ### House 69
 
-- The raw export has no cool stage 1 runtime column, so `cool_stage_1_sec` is
-  missing.
+- The file has no `cool_stage_1_sec`.
 - **Heating failure, 2023-12-18 11:45–15:30** (exclude):
   - The morning was normal: the heat cycled and held 68–70 °F.
   - From 11:45 the call was continuous, against a 70 °F setpoint, at 45–51 °F
@@ -711,9 +655,9 @@ from the regression. The pattern is the same.
 ### House 70
 
 - Data are from 2020 (2020-02-20 to 2020-03-22, 32 days), like house 32.
-- The raw export has no wind speed or thermostat sensor columns, so
-  `wind_speed_kmh`, `thermostat_temp_f`, and `thermostat_humidity_pct` are
-  missing.
+- The file has no `wind_speed_kmh`, `thermostat_temp_f`, or
+  `thermostat_humidity_pct`, so the analysis uses `indoor_temp_f`; with no
+  remote sensors, that is the thermostat's own reading.
 
 ### House 71
 
@@ -732,10 +676,7 @@ from the regression. The pattern is the same.
 
 ### House 72
 
-- **Where the date comes from.** The MATLAB script ignores stage 2 before
-  2024-08-01, with no comment saying why. The thermostat data show a change,
-  but in early December 2024, not August.
-- **Staging changed.**
+- **Staging changed in early December 2024.**
   - Through November 2024, there's no fixed timing. Stage 2 came on right away
     when a cycle started 3–5 °F below setpoint; otherwise, if at all, it
     usually came 30–100 minutes in.
@@ -757,8 +698,6 @@ from the regression. The pattern is the same.
 - **Stage 1 didn't change.** At the same point in the cycle, stage-1-only
   intervals warm the house 1.9–2.5 °F/h in every month of both winters with
   enough data.
-  - An earlier version of this entry said stage 1 warms 20–80% faster after
-    the change. That compared different points in the cycle and doesn't hold.
 - **Total runtime didn't change.** At the same indoor–outdoor temperature
   difference, the furnace runs the same share of the day before and after:
   50% vs 51% at a 45 °F difference.
@@ -779,12 +718,9 @@ from the regression. The pattern is the same.
   The unchanged total runtime is unexplained either way. The gas bills could
   help: if stage 2 really fires at 93,000 BTU/h, gas use per hour of runtime
   should rise with the share of stage 2.
-- **`equipment.csv` has one set of specs** (60,000 / 93,000 BTU/h, as
-  approved).
-  - The MATLAB rule (all runtime counted at stage 1 before 2024-08-01) has the
-    wrong date: October–November 2024 behave like the first winter.
-  - How much stage 2 adds after December 2024 is uncertain (see total runtime
-    above).
+- **`equipment.csv` has one set of specs** (60,000 / 93,000 BTU/h) for the
+  whole record. How much stage 2 actually adds, before and after December
+  2024, is uncertain (see total runtime above).
 - The 13-hour flat-out run at about −15 °F on 2024-01-14 used no stage 2 at
   all.
 
@@ -794,17 +730,18 @@ from the regression. The pattern is the same.
 
 ### House 74
 
-- No smart thermostat, so there's no thermostat data. Left out: no output
-  files and no equipment row.
+- No smart thermostat: no thermostat data, no equipment row, and no
+  design-load settings or weather file.
 
 ## Adding an entry
 
 When something unusual turns up, add or extend the `### House N` entry, in
-house order. Each entry covers:
+house order. Describe the data as they are now, not how they got that way.
+Each entry covers:
 
 - what's unusual;
 - the evidence (numbers, dates);
-- what was done to the data or to `equipment.csv`;
+- how to handle it in analysis;
 - any open question, also listed under "Open questions";
 - any time window to exclude, also listed under "Time windows to exclude" and
   added to `data/metadata/exclusion_windows.csv`.
