@@ -11,16 +11,21 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.figure import Figure
 
+from utils.style import (
+    DATA_COLOR,
+    FIT_COLOR,
+    MARKER_ALPHA,
+    MARKER_SIZE,
+    REFERENCE_LINE,
+    SQUARE,
+)
 from utils.utils import (
     BTUH_TO_KW,
-    INDOOR_TEMP_COLOR,
-    SETPOINT_COLOR,
     celsius_to_fahrenheit,
     fahrenheit_to_celsius,
     load_utility_bill,
@@ -28,8 +33,6 @@ from utils.utils import (
     thermostat_dir,
 )
 
-MEAN_COLOR = "seagreen"
-REGRESSION_COLOR = "darkorange"
 DEFAULT_INDOOR_TEMP_F = 70.0
 
 
@@ -194,33 +197,30 @@ def find_optimal_threshold(
 def plot_threshold_fit(fit: ThresholdFit) -> Figure:
     """Scatter of monthly averages with the constant-mean / linear split."""
     x, y = fit.delta_temp_c, fit.heat_supply_kw
-    figure, axis = plt.subplots(figsize=(12, 8))
-    axis.scatter(x, y, s=60, color=INDOOR_TEMP_COLOR, zorder=3, label="Monthly average")
+    figure, axis = plt.subplots(figsize=SQUARE)
+    axis.scatter(
+        x,
+        y,
+        s=MARKER_SIZE,
+        color=DATA_COLOR,
+        alpha=MARKER_ALPHA,
+        zorder=3,
+        label="Monthly average",
+    )
     axis.axvline(
         fit.threshold_c,
-        color=SETPOINT_COLOR,
-        linestyle="--",
+        **REFERENCE_LINE,
         zorder=2,
-        label=r"$\tau^*$",
-    )
-    y_top = axis.get_ylim()[1]
-    axis.text(
-        fit.threshold_c,
-        y_top * 0.8,
-        rf"$\tau^*$ = {fit.threshold_c:.1f} °C",
-        color=SETPOINT_COLOR,
-        fontsize=mpl.rcParams["axes.labelsize"],
-        rotation=90,
-        ha="right",
-        va="center",
+        label=f"Balance point, τ* = {fit.threshold_c:.1f} °C",
     )
     if np.isfinite(fit.lower_mean_kw) and (x <= fit.threshold_c).any():
         x_lower = np.linspace(float(x.min()), fit.threshold_c, 100)
         axis.plot(
             x_lower,
             np.full_like(x_lower, fit.lower_mean_kw),
-            color=MEAN_COLOR,
-            label="Mean below threshold",
+            color=FIT_COLOR,
+            linestyle="dotted",
+            label="Mean below τ*",
         )
     if (
         fit.intercept_kw is not None
@@ -231,20 +231,14 @@ def plot_threshold_fit(fit: ThresholdFit) -> Figure:
         axis.plot(
             x_upper,
             fit.intercept_kw + fit.slope_kw_per_k * x_upper,
-            color=REGRESSION_COLOR,
-            label="Linear fit above threshold",
+            color=FIT_COLOR,
+            label="Linear fit above τ*",
         )
-    axis.set_xlabel("Monthly average indoor-outdoor temperature difference, ΔT (°C)")
-    axis.set_ylabel("Monthly average heat supply (kW)")
-    axis.spines["right"].set_visible(False)
-    axis.legend(
-        loc="lower center",
-        bbox_to_anchor=(0.5, 1.04),
-        ncol=2,
-        borderaxespad=0,
-        frameon=True,
-    )
-    figure.tight_layout(rect=(0, 0, 1, 0.90), pad=2.0)
+    axis.set_xlabel("Monthly mean indoor-outdoor ΔT (°C)")
+    axis.set_ylabel("Monthly mean heat supply (kW)")
+    axis.set_ylim(bottom=0)
+    axis.legend(loc="upper left")
+    figure.tight_layout()
     return figure
 
 

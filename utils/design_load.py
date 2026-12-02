@@ -36,7 +36,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -44,16 +43,33 @@ from matplotlib.figure import Figure
 from scipy import stats
 from scipy.optimize import lsq_linear
 
+from utils.style import (
+    BAND_ALPHA,
+    BAR_ALPHA,
+    BAR_HEIGHT,
+    DATA_COLOR,
+    DESIGN_COLOR,
+    EXCLUDED_COLOR,
+    FIT_COLOR,
+    HIGHLIGHT_SIZE,
+    INTERVAL_WIDTH,
+    LABEL_BACKING,
+    MARKER_ALPHA,
+    MARKER_SIZE,
+    REFERENCE_LINE,
+    SQUARE,
+    TEXT_SIZE,
+    WIDTH,
+    plot_histogram,
+    stats_box,
+)
 from utils.utils import (
-    INDOOR_TEMP_COLOR,
     KW_TO_BTUH,
-    SETPOINT_COLOR,
     fahrenheit_to_celsius,
     project_root,
     r_squared,
 )
 
-DESIGN_COLOR = "darkorange"
 TIMESTEP = pd.Timedelta(minutes=5)
 Method = Literal["setback", "constant_setpoint"]
 
@@ -61,7 +77,6 @@ Method = Literal["setback", "constant_setpoint"]
 MIN_INTERVALS = {"setback": 60, "constant_setpoint": 36}
 # The balance-point split leaves at least this many nights to fit.
 MIN_NIGHTS_ABOVE = 3
-BELOW_COLOR = "darkgrey"
 # House 00023's metered heater counts as on above 1 kW.
 METERED_ON_KW = 1.0
 # Columns a 5-minute interval needs to be used.
@@ -516,28 +531,11 @@ def analyze_house(
 
 
 def plot_r_squared_histogram(r_squared: pd.Series, title: str | None = None) -> Figure:
-    """Histogram of the 1R1C fit's R² across houses, in bins of 0.05."""
-    figure, axis = plt.subplots(figsize=(12, 7))
-    bins = np.arange(np.floor(min(r_squared.min(), 0) * 20) / 20, 1.0001, 0.05)
-    axis.hist(r_squared, bins=bins, color=INDOOR_TEMP_COLOR, edgecolor="white")
-    median = float(r_squared.median())
-    axis.axvline(median, color=SETPOINT_COLOR, linestyle="dashed", linewidth=2)
-    axis.text(
-        median,
-        axis.get_ylim()[1] * 0.95,
-        f"median {median:.2f} ",
-        color=SETPOINT_COLOR,
-        fontsize=mpl.rcParams["legend.fontsize"],
-        horizontalalignment="right",
-        verticalalignment="top",
+    """Histogram of the 1R1C fit's R² across houses."""
+    low = min(0.0, float(r_squared.min()))
+    return plot_histogram(
+        r_squared, "Coefficient of determination (R²)", xlim=(low, 1.0), title=title
     )
-    axis.set_xlabel("R² of the 1R1C fit")
-    axis.set_ylabel("Houses")
-    axis.spines["right"].set_visible(False)
-    if title:
-        axis.set_title(title, fontsize=mpl.rcParams["axes.labelsize"])
-    figure.tight_layout()
-    return figure
 
 
 _LEGEND_ORDER = [
@@ -551,97 +549,93 @@ def plot_design_extrapolation(houses: pd.DataFrame, title: str | None = None) ->
     """Fitted nightly ΔT range and design ΔT, one horizontal bar per house.
 
     ``houses`` has columns ``house_id``, ``min_dt``, ``max_dt``, and
-    ``design_dt`` (°C). Each row shows the fitted nights' ΔT range, the design
-    ΔT, and the gap between the largest fitted ΔT and the design ΔT, with
-    each value labeled.
+    ``design_dt`` (°C). Each row shows the fitted nights' ΔT range, labeled
+    with its smallest (left) and largest (below) value, and the design ΔT,
+    labeled on its right and followed in bold by its gap above the largest
+    fitted ΔT.
     """
     rows = houses.sort_values("house_id", ascending=False).reset_index(drop=True)
     y = np.arange(len(rows))
-    figure, axis = plt.subplots(figsize=(12, 1.8 + 1.0 * len(rows)))
+    figure, axis = plt.subplots(figsize=(WIDTH, 2.5 + BAR_HEIGHT * len(rows)))
+    bar = {"height": 0.35, "alpha": BAR_ALPHA, "edgecolor": "black"}
     axis.barh(
         y,
         rows["max_dt"] - rows["min_dt"],
         left=rows["min_dt"],
-        height=0.32,
-        color=INDOOR_TEMP_COLOR,
+        color=DATA_COLOR,
         label="ΔT range of the fitted nights",
+        **bar,
     )
     axis.barh(
         y,
         rows["design_dt"] - rows["max_dt"],
         left=rows["max_dt"],
-        height=0.32,
         color=DESIGN_COLOR,
-        alpha=0.45,
         label="Design ΔT above the largest fitted ΔT",
+        **bar,
     )
     axis.scatter(
         rows["design_dt"],
         y,
         marker="D",
-        s=80,
+        s=HIGHLIGHT_SIZE,
         color=DESIGN_COLOR,
-        edgecolors="white",
-        linewidths=1.5,
+        edgecolors="black",
+        linewidths=1,
         zorder=3,
         label="Design ΔT",
     )
-    size = 15
-    pad = 0.3
+    pad = 0.4
     for position, row in zip(y, rows.itertuples(), strict=True):
         gap = row.design_dt - row.max_dt
         axis.text(
             row.min_dt - pad,
             position,
             f"{row.min_dt:.1f}",
-            ha="right",
-            va="center",
-            fontsize=size,
+            horizontalalignment="right",
+            verticalalignment="center",
         )
         axis.text(
             row.max_dt,
-            position - 0.2,
+            position - 0.25,
             f"{row.max_dt:.1f}",
-            ha="center",
-            va="top",
-            fontsize=size,
+            horizontalalignment="center",
+            verticalalignment="top",
         )
-        axis.text(
-            row.design_dt + pad + 0.2,
+        design_label = axis.text(
+            row.design_dt + pad + 0.8,
             position,
             f"{row.design_dt:.1f}",
-            ha="left",
-            va="center",
-            fontsize=size,
+            horizontalalignment="left",
+            verticalalignment="center",
         )
-        axis.text(
-            (row.max_dt + row.design_dt) / 2,
-            position + 0.2,
-            f"+{gap:.1f}" if round(gap, 1) > 0 else f"+{gap:.2f}",
-            ha="center",
-            va="bottom",
-            fontsize=size,
+        axis.annotate(
+            f"(+{gap:.1f})" if round(gap, 1) > 0 else f"(+{gap:.2f})",
+            xy=(1, 0.5),
+            xycoords=design_label,
+            xytext=(5, 0),
+            textcoords="offset points",
+            horizontalalignment="left",
+            verticalalignment="center",
             fontweight="bold",
         )
     axis.set_yticks(y, [f"House {h:05d}" for h in rows["house_id"]])
-    axis.set_ylim(-0.8, len(rows) - 0.2)
+    axis.set_ylim(-0.8, len(rows) - 0.4)
     low = float(rows["min_dt"].min())
     high = float(rows["design_dt"].max())
-    axis.set_xlim(low - 3.5, high + 3.5)
-    axis.set_xlabel("Indoor-outdoor temperature difference, ΔT (°C)")
-    axis.xaxis.grid(True, color="lightgrey", linewidth=0.8)
-    axis.set_axisbelow(True)
-    axis.spines["right"].set_visible(False)
+    axis.set_xlim(low - 5, high + 9)
+    axis.set_xlabel("Indoor-outdoor ΔT (°C)")
+    axis.yaxis.grid(False)
     axis.tick_params(axis="y", length=0)
     if title:
-        axis.set_title(title, fontsize=mpl.rcParams["axes.labelsize"])
+        axis.set_title(title)
     handles, labels = axis.get_legend_handles_labels()
     order = [labels.index(name) for name in sorted(labels, key=_LEGEND_ORDER.index)]
     figure.legend(
         [handles[i] for i in order], [labels[i] for i in order], loc="lower center"
     )
-    # Leave about 1.4 in at the bottom for the three-line legend.
-    figure.tight_layout(rect=(0, 1.4 / figure.get_figheight(), 1, 1))
+    # Leave about 1.3 in at the bottom for the three-line legend.
+    figure.tight_layout(rect=(0, 1.3 / figure.get_figheight(), 1, 1))
     return figure
 
 
@@ -651,64 +645,69 @@ def plot_1r1c_fit(
     title: str | None = None,
     split: BalancePoint | None = None,
 ) -> Figure:
-    """Nightly heat supply against temperature difference, following dev/Figure.py.
+    """Nightly heat supply against temperature difference, with the 1R1C fit.
 
-    Shows the regression line with its prediction band, and marks the design
+    Shows the fitted line with its prediction band, and marks the design
     temperature difference with a bar spanning the prediction interval. With
-    ``split``, nights below the balance point are shown in grey with a dotted
-    line at the threshold; the 1R1C line covers only the nights it was fitted
-    to.
+    ``split``, nights below the balance point are shown as hollow grey points
+    with a dashed line at the threshold; the 1R1C line covers only the nights
+    it was fitted to.
     """
     x, y = fit.delta_temp_c, fit.heat_supply_kw
     below_x = below_y = np.array([])
     if split is not None:
         below_x = split.delta_temp_c[~split.above].to_numpy()
         below_y = split.heat_kw[~split.above].to_numpy()
-    line_x = np.linspace(x.min() - 0.5, max(x.max(), design.delta_temp_c) + 0.5, 100)
+    line_x = np.linspace(x.min() - 0.5, max(x.max(), design.delta_temp_c) + 1.0, 100)
     x_min = min(x.min(), design.delta_temp_c, *below_x) - 0.5
     x_max = line_x[-1]
     lower, upper = fit.prediction_interval_kw(line_x, design.confidence)
 
-    figure, axis = plt.subplots(figsize=(12, 8))
+    figure, axis = plt.subplots(figsize=SQUARE)
     if len(below_x):
         axis.scatter(
             below_x,
             below_y,
-            s=30,
+            s=MARKER_SIZE,
             facecolors="none",
-            edgecolors=BELOW_COLOR,
+            edgecolors=EXCLUDED_COLOR,
             zorder=3,
             label="Below balance point (not fitted)",
         )
         axis.axvline(
             split.threshold_c,
-            color=BELOW_COLOR,
-            linestyle="dotted",
-            linewidth=2,
+            **REFERENCE_LINE,
             zorder=1,
             label=f"Balance point ΔT = {split.threshold_c:.1f} °C",
         )
-    axis.scatter(x, y, s=30, color=INDOOR_TEMP_COLOR, zorder=3, label="Nightly average")
-    axis.plot(
-        line_x,
-        fit.predict_kw(line_x),
-        color=SETPOINT_COLOR,
-        linewidth=2,
-        label=f"y = {fit.ua_kw_per_k:.2f}x - {fit.internal_gain_kw:.2f}",
+    axis.scatter(
+        x,
+        y,
+        s=MARKER_SIZE,
+        color=DATA_COLOR,
+        alpha=MARKER_ALPHA,
+        zorder=3,
+        label="Nightly average",
     )
+    axis.plot(line_x, fit.predict_kw(line_x), color=FIT_COLOR, label="1R1C fit")
     axis.fill_between(
         line_x,
         lower,
         upper,
-        color=SETPOINT_COLOR,
-        alpha=0.2,
+        color=FIT_COLOR,
+        alpha=BAND_ALPHA,
         linewidth=0,
         label=f"{design.confidence:.0%} prediction interval",
     )
 
     # Design point: a bar spanning the interval, with caps and a drop line.
     design_x = design.delta_temp_c
-    design_style = {"color": DESIGN_COLOR, "linewidth": 5, "alpha": 0.75, "zorder": 2}
+    design_style = {
+        "color": DESIGN_COLOR,
+        "linewidth": INTERVAL_WIDTH,
+        "alpha": BAR_ALPHA,
+        "zorder": 2,
+    }
     cap = (x_max - x_min) * 0.015
     axis.plot([design_x, design_x], [design.lower_kw, design.upper_kw], **design_style)
     for level in (design.lower_kw, design.upper_kw):
@@ -717,27 +716,33 @@ def plot_1r1c_fit(
         [design_x, design_x],
         [0, max(design.lower_kw, 0)],
         color=DESIGN_COLOR,
-        linewidth=3,
         linestyle="dashed",
         zorder=2,
     )
     axis.text(
-        design_x - (x_max - x_min) * 0.02,
+        design_x - (x_max - x_min) * 0.01,
         max(design.lower_kw, 0) / 2,
         f"Design ΔT = {design_x:.1f} °C",
-        color=DESIGN_COLOR,
-        fontsize=mpl.rcParams["axes.labelsize"],
+        fontsize=TEXT_SIZE,
+        rotation=90,
         horizontalalignment="right",
         verticalalignment="center",
+        bbox=LABEL_BACKING,
+        zorder=5,
+    )
+    stats_box(
+        axis,
+        f"y = {fit.ua_kw_per_k:.2f}x − {fit.internal_gain_kw:.2f}\n"
+        f"R² = {fit.r_squared:.2f}, n = {len(x)}",
+        "upper left",
     )
 
-    axis.set_xlabel("Indoor-outdoor temperature difference, ΔT (°C)")
-    axis.set_ylabel("Nightly average heat supply (kW)")
+    axis.set_xlabel("Nightly mean indoor-outdoor ΔT (°C)")
+    axis.set_ylabel("Nightly mean heat supply (kW)")
     axis.set_xlim(x_min, x_max)
     axis.set_ylim(0, max(upper.max(), y.max(), *below_y) * 1.05)
-    axis.spines["right"].set_visible(False)
     if title:
-        axis.set_title(title, fontsize=mpl.rcParams["axes.labelsize"])
-    axis.legend(loc="upper left")
-    figure.tight_layout(pad=2.0)
+        axis.set_title(title)
+    axis.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=2)
+    figure.tight_layout()
     return figure

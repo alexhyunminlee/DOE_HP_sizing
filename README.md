@@ -11,7 +11,7 @@ else is pinned in `uv.lock` and installed into the repo's `.venv` by
 `just setup`: Python 3.12, every Python package, and Quarto, which includes
 the Typst engine that makes the PDFs. Nothing uses a Python, Quarto, or LaTeX
 installed elsewhere on your computer. The PDF font, TeX Gyre Termes, is
-committed under `fonts/`.
+committed under `style/fonts/`.
 
 ## Citing this work
 
@@ -501,20 +501,20 @@ something, run it again to confirm the tree is clean.
 
 ### Layout
 
-| Path                       | Purpose                                                                                              |
-| -------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `data/metadata/`           | Homeowner survey responses, elevation, and exclusion windows.                                        |
-| `data/equipment/`          | Heating equipment specs per house and thermostat.                                                    |
-| `data/thermostat/`         | Per-house thermostat CSVs, one folder per `house_id`.                                                |
-| `data/utility_bill/`       | Per-house gas-bill CSVs, one folder per `house_id`.                                                  |
-| `data/weather/thermostat/` | Hourly ERA5 weather per house, one file per `house_id`.                                              |
-| `context/`                 | Research notes with sources: equipment specs, altitude rules.                                        |
-| `utils/`                   | Python helpers for the notebooks (loading and combining data, altitude derate, merging report PDFs). |
-| `notebooks/`               | Quarto notebooks.                                                                                    |
-| `output/`                  | Built reports. Not committed.                                                                        |
-| `Justfile`                 | The `just` commands listed above.                                                                    |
-| `fonts/`                   | TeX Gyre Termes, the font used in every PDF and figure.                                              |
-| `pyproject.toml`           | Python version and dependencies, including Quarto.                                                   |
-| `uv.lock`                  | Exact dependency versions. Commit changes to it.                                                     |
-| `_quarto.yml`              | Quarto project settings.                                                                             |
-| `.pre-commit-config.yaml`  | Formatting and lint hooks run by `just check` and on commit.                                         |
+| Path                       | Purpose                                                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `data/metadata/`           | Homeowner survey responses, elevation, and exclusion windows.                                                                        |
+| `data/equipment/`          | Heating equipment specs per house and thermostat.                                                                                    |
+| `data/thermostat/`         | Per-house thermostat CSVs, one folder per `house_id`.                                                                                |
+| `data/utility_bill/`       | Per-house gas-bill CSVs, one folder per `house_id`.                                                                                  |
+| `data/weather/thermostat/` | Hourly ERA5 weather per house, one file per `house_id`.                                                                              |
+| `context/`                 | Research notes with sources: equipment specs, altitude rules.                                                                        |
+| `utils/`                   | Python helpers for the notebooks (loading and combining data, altitude derate, merging report PDFs).                                 |
+| `notebooks/`               | Quarto notebooks.                                                                                                                    |
+| `output/`                  | Built reports. Not committed.                                                                                                        |
+| `Justfile`                 | The `just` commands listed above.                                                                                                    |
+| `style/`                   | The figure standard (`FIGURE_STYLE.md`, implemented in `utils/style.py`) and TeX Gyre Termes, the font used in every PDF and figure. |
+| `pyproject.toml`           | Python version and dependencies, including Quarto.                                                                                   |
+| `uv.lock`                  | Exact dependency versions. Commit changes to it.                                                                                     |
+| `_quarto.yml`              | Quarto project settings.                                                                                                             |
+| `.pre-commit-config.yaml`  | Formatting and lint hooks run by `just check` and on commit.                                                                         |

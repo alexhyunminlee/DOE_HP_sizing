@@ -11,7 +11,7 @@ format:
     fontsize: 11pt
     mainfont: TeX Gyre Termes
     # Fonts committed to the repo, so the PDF looks the same on every machine.
-    font-paths: ../../fonts
+    font-paths: ../../style/fonts
 execute:
   echo: false
   warning: false
@@ -51,9 +51,10 @@ from utils.design_load import (
 )
 from utils.equipment import load_equipment
 from utils.thermostat import HEAT_SERIES, load_house
-from utils.utils import apply_journal_style, markdown_table, thermostat_dir
+from utils.style import apply_style
+from utils.utils import markdown_table, thermostat_dir
 
-apply_journal_style()
+apply_style()
 
 # The houses rendered in this run (set by `just thermostat-design-load all`),
 # or every house with equipment and thermostat data.
@@ -124,7 +125,10 @@ plot_r_squared_histogram(r2, f"All {n} houses: R² of the 1R1C fit")
 plt.show()
 print(
     f"\n**Figure 1.** R² of the 1R1C fit for each of the {n} houses (low-fire "
-    "series), in bins of 0.05. The dashed line is the median.\n"
+    "series), in 15 bins. Above the bars, a box plot: the box spans the first to "
+    "third quartile, the red line is the median, whiskers reach the furthest "
+    "values within 1.5 times the interquartile range, and crosses are values "
+    "beyond them.\n"
 )
 weak = fitted.loc[fitted["r2_low"] < 0.5].sort_values("r2_low")
 if not weak.empty:
@@ -179,9 +183,9 @@ if (~inside).any():
         "\n**Figure 2.** Each extrapolated house's fitted nights and design "
         "condition. The blue bar spans the indoor-outdoor temperature difference "
         "(ΔT, °C) of the nights fitted, labeled with its smallest (left) and "
-        "largest (below) value. The diamond is the design ΔT (right), and the "
-        "orange segment and the bold number above it are the design ΔT minus "
-        "the largest fitted ΔT.\n"
+        "largest (below) value. The orange diamond is the design ΔT, labeled on "
+        "its right; the orange segment and the bold number in parentheses are "
+        "the design ΔT minus the largest fitted ΔT.\n"
     )
 
 # --- Per-house table --------------------------------------------------------

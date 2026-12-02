@@ -53,7 +53,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import matplotlib as mpl
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
@@ -61,10 +60,22 @@ import pandas as pd
 from matplotlib.figure import Figure
 
 from utils.equipment import house_equipment
+from utils.style import (
+    DENSE_LINE_WIDTH,
+    EXCLUDED_COLOR,
+    HEAT_COLORS,
+    INDOOR_TEMP_COLOR,
+    MARKER_ALPHA,
+    MARKER_SIZE,
+    OUTDOOR_TEMP_COLOR,
+    PANEL_HEIGHT,
+    SETPOINT_COLOR,
+    SPAN_COLOR,
+    SQUARE,
+    WIDTH,
+)
 from utils.utils import (
     BTUH_TO_KW,
-    INDOOR_TEMP_COLOR,
-    SETPOINT_COLOR,
     fahrenheit_to_celsius,
     load_thermostat_weather,
     project_root,
@@ -91,8 +102,6 @@ HEAT_SERIES = {
     "high fire": "heat_supplied_high_fire_kw",
 }
 HEAT_LABELS = {"low fire": "Low-fire series", "high fire": "High-fire series"}
-HEAT_COLORS = {"low fire": "darkorange", "high fire": "saddlebrown"}
-OUTDOOR_TEMP_COLOR = "seagreen"
 
 # Column of the combined series -> (unit, meaning).
 COLUMNS: dict[str, tuple[str, str]] = {
@@ -699,14 +708,14 @@ def plot_window(
 
     ``segments`` (with ``start``, ``end``, and ``dropped`` columns, as from
     ``utils.design_load.nightly_averages``) are shaded: complete nights in
-    grey, nights too short to use hatched.
+    light grey, nights too short to use hatched.
     """
     window = data.loc[(data.index >= start) & (data.index < end)]
     figure, (heat_axis, temp_axis) = plt.subplots(
-        2, 1, figsize=(12, 9), sharex=True, height_ratios=[1, 1.2]
+        2, 1, figsize=(WIDTH, 2 * PANEL_HEIGHT), sharex=True
     )
     if title:
-        heat_axis.set_title(title, fontsize=mpl.rcParams["axes.labelsize"])
+        heat_axis.set_title(title)
     if segments is not None and not segments.empty:
         shown = segments.loc[(segments["end"] >= start) & (segments["start"] < end)]
         for row in shown.itertuples():
@@ -715,10 +724,10 @@ def plot_window(
                 axis.axvspan(
                     row.start,
                     row.end,
-                    color="lightgrey" if used else "none",
-                    edgecolor="grey",
+                    facecolor=SPAN_COLOR if used else "none",
+                    edgecolor=EXCLUDED_COLOR,
                     hatch=None if used else "//",
-                    alpha=0.5 if used else 0.4,
+                    alpha=0.5,
                     linewidth=0,
                     zorder=0,
                 )
@@ -728,8 +737,7 @@ def plot_window(
             window[HEAT_SERIES["low fire"]],
             where="post",
             color=HEAT_COLORS["low fire"],
-            linewidth=1.2,
-            label="Heat supplied (both series)",
+            linewidth=DENSE_LINE_WIDTH,
         )
     else:
         for name, column in reversed(HEAT_SERIES.items()):
@@ -738,39 +746,37 @@ def plot_window(
                 window[column],
                 where="post",
                 color=HEAT_COLORS[name],
-                linewidth=1.2,
+                linewidth=DENSE_LINE_WIDTH,
                 label=HEAT_LABELS[name],
             )
+        heat_axis.legend(loc="upper right")
     heat_axis.set_ylabel("Heat (kW)")
     heat_axis.set_ylim(bottom=0)
-    heat_axis.legend(loc="upper right", fontsize=16)
 
     temp_axis.plot(
         window.index,
         window["heat_setpoint_c"],
         color=SETPOINT_COLOR,
-        linewidth=2,
         label="Heating setpoint",
     )
     temp_axis.plot(
         window.index,
         window["indoor_temp_c"],
         color=INDOOR_TEMP_COLOR,
-        linewidth=2,
         label="Indoor",
     )
     temp_axis.plot(
         window.index,
         window["outdoor_temp_c"],
         color=OUTDOOR_TEMP_COLOR,
-        linewidth=2,
         label="Outdoor",
     )
     temp_axis.set_ylabel("Temperature (°C)")
-    temp_axis.xaxis.set_major_locator(mdates.HourLocator(byhour=[0, 12]))
-    temp_axis.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M\n%b %d"))
+    temp_axis.xaxis.set_major_locator(mdates.DayLocator())
+    temp_axis.xaxis.set_minor_locator(mdates.HourLocator(byhour=12))
+    temp_axis.xaxis.set_major_formatter(mdates.DateFormatter("%b %d"))
     temp_axis.set_xlim(start, end)
-    temp_axis.legend(loc="upper center", bbox_to_anchor=(0.5, -0.3), ncol=3)
+    temp_axis.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=3)
     figure.tight_layout()
     return figure
 
@@ -789,31 +795,30 @@ def daily_means(data: pd.DataFrame, min_complete: float = 0.9) -> pd.DataFrame:
 
 def plot_daily(daily: pd.DataFrame, title: str | None = None) -> Figure:
     """Daily mean heat supplied against daily mean indoor-outdoor difference."""
-    figure, axis = plt.subplots(figsize=(12, 7))
+    figure, axis = plt.subplots(figsize=SQUARE)
     if title:
-        axis.set_title(title, fontsize=mpl.rcParams["axes.labelsize"])
+        axis.set_title(title)
     if _series_identical(daily):
         axis.scatter(
             daily["delta_temp_c"],
             daily[HEAT_SERIES["low fire"]],
-            s=20,
-            color=INDOOR_TEMP_COLOR,
-            alpha=0.7,
-            label="Both series",
+            s=MARKER_SIZE,
+            color=HEAT_COLORS["low fire"],
+            alpha=MARKER_ALPHA,
         )
     else:
         for name, column in reversed(HEAT_SERIES.items()):
             axis.scatter(
                 daily["delta_temp_c"],
                 daily[column],
-                s=20,
+                s=MARKER_SIZE,
                 color=HEAT_COLORS[name],
-                alpha=0.7,
+                alpha=MARKER_ALPHA,
                 label=HEAT_LABELS[name],
             )
-    axis.set_xlabel("Daily mean indoor-outdoor difference (°C)")
+        axis.legend(loc="upper left")
+    axis.set_xlabel("Daily mean indoor-outdoor ΔT (°C)")
     axis.set_ylabel("Daily mean heat supplied (kW)")
     axis.set_ylim(bottom=0)
-    axis.legend(loc="upper left")
     figure.tight_layout()
     return figure

@@ -5,45 +5,12 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-import matplotlib as mpl
 import numpy as np
 import pandas as pd
-from matplotlib import font_manager
-
-# Figure style used across notebooks (matches dev/data_preprocessing_fig.py).
-SETPOINT_COLOR = "crimson"
-INDOOR_TEMP_COLOR = "mediumblue"
-HIGHLIGHT_COLOR = "lightpink"
-LINE_WIDTH = 3
 
 # Unit conversions.
 BTUH_TO_KW = 0.000293071
 KW_TO_BTUH = 1 / BTUH_TO_KW
-
-
-def apply_journal_style() -> None:
-    """Serif fonts and open spines, in the style of a journal figure.
-
-    Uses the TeX Gyre Termes font committed under fonts/, so figures look the
-    same on every machine regardless of which fonts are installed.
-    """
-    for font_file in sorted((project_root() / "fonts").glob("*.otf")):
-        font_manager.fontManager.addfont(str(font_file))
-    mpl.rcParams.update(
-        {
-            "font.family": "serif",
-            "font.serif": ["TeX Gyre Termes", "STIXGeneral", "DejaVu Serif"],
-            "mathtext.fontset": "stix",
-            "axes.spines.top": False,
-            "axes.labelsize": 22,
-            "xtick.labelsize": 20,
-            "ytick.labelsize": 20,
-            "legend.fontsize": 20,
-            "legend.framealpha": 1.0,
-            "lines.linewidth": LINE_WIDTH,
-            "figure.dpi": 150,
-        }
-    )
 
 
 def first_complete_window(
@@ -85,7 +52,7 @@ def contiguous_blocks(
     """Start and end of each run of timestamps spaced no more than `step` apart.
 
     The end of a block is extended by one step so a shaded span covers the
-    last interval, as in dev/data_preprocessing_fig.py.
+    last interval.
     """
     if index.empty:
         return []

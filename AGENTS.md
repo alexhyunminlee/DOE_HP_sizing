@@ -23,6 +23,13 @@ comments, and text that notebooks print into reports.
 - Analysis findings, interpretations, and comparisons go in your reply to the
   user, not in the repo.
 
+## Figures
+
+- Every plot follows `style/FIGURE_STYLE.md`. Call `utils.style.apply_style()`
+  before plotting, and take sizes, colors, and helpers from `utils/style.py`.
+- After changing a figure, render it and look at it for overlapping text,
+  clipped labels, and legends covering data.
+
 ## Data
 
 - CSVs in `data/` hold source information only. Derived values are computed at

@@ -11,7 +11,7 @@ format:
     fontsize: 11pt
     mainfont: TeX Gyre Termes
     # Fonts committed to the repo, so the PDF looks the same on every machine.
-    font-paths: ../../fonts
+    font-paths: ../../style/fonts
 execute:
   echo: false
   warning: false
@@ -46,10 +46,8 @@ for start in starts:
         continue
     break
 
+from utils.style import INDOOR_TEMP_COLOR, SETPOINT_COLOR, WIDE, apply_style
 from utils.utils import (
-    INDOOR_TEMP_COLOR,
-    SETPOINT_COLOR,
-    apply_journal_style,
     celsius_to_fahrenheit,
     fahrenheit_to_celsius,
     first_complete_window,
@@ -58,7 +56,7 @@ from utils.utils import (
     thermostat_dir,
 )
 
-apply_journal_style()
+apply_style()
 
 house_id = os.environ.get("HOUSE_ID", "").strip()
 if not house_id.isdigit():
@@ -104,11 +102,8 @@ for index, path in enumerate(files):
         window = data.loc[data.index < data.index[0] + window_length]
 
     thermostat_number = path.stem.rsplit("_", 1)[-1]
-    figure, axis = plt.subplots(figsize=(12, 6))
-    axis.set_title(
-        f"House {int(house_id):05d}, thermostat {thermostat_number}",
-        fontsize=22,
-    )
+    figure, axis = plt.subplots(figsize=WIDE)
+    axis.set_title(f"House {int(house_id):05d}, thermostat {thermostat_number}")
     axis.plot(
         window.index,
         window["heat_setpoint_c"],
@@ -128,11 +123,12 @@ for index, path in enumerate(files):
         functions=(celsius_to_fahrenheit, fahrenheit_to_celsius),
     )
     fahrenheit_axis.set_ylabel("Temperature (°F)")
-    axis.xaxis.set_major_locator(mdates.HourLocator(byhour=[0, 12]))
-    axis.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M\n%b %d"))
+    axis.xaxis.set_major_locator(mdates.DayLocator())
+    axis.xaxis.set_minor_locator(mdates.HourLocator(byhour=12))
+    axis.xaxis.set_major_formatter(mdates.DateFormatter("%b %d"))
     axis.legend(
         loc="upper center",
-        bbox_to_anchor=(0.5, -0.22),
+        bbox_to_anchor=(0.5, -0.15),
         ncol=2,
     )
     figure.tight_layout()
