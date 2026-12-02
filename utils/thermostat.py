@@ -21,9 +21,10 @@ How thermostats and units are combined:
   without ``thermostat_temp_f`` (houses with no remote sensors) use
   ``indoor_temp_f``. With several thermostats, indoor temperature and heating
   setpoint are the mean over the thermostats.
-- **Outdoor temperature** is the thermostats' weather feed, the same for every
-  thermostat in a house. Where the thermostat data have none (house 00023), it
-  is ERA5 temperature from ``weather_data.csv``.
+- **Weather** (outdoor temperature, wind speed, solar radiation) is the
+  house's hourly ERA5 file, ``data/weather/thermostat/house_#####.csv``,
+  interpolated to the 5-minute timestamps. It is blank outside the file's
+  coverage.
 - **Missing data.** A house-level value is blank in any interval where a
   thermostat it depends on has no reading.
 
@@ -65,7 +66,7 @@ from utils.utils import (
     INDOOR_TEMP_COLOR,
     SETPOINT_COLOR,
     fahrenheit_to_celsius,
-    load_hourly_weather,
+    load_thermostat_weather,
     project_root,
     thermostat_dir,
 )
@@ -81,6 +82,8 @@ HEATING_SETTINGS = ("heat", "auto")
 # Staging where the thermostat doesn't log the firing rate.
 UNLOGGED_STAGING = ("furnace", "modulating")
 WINTER_MONTHS = (12, 1, 2)
+# Columns taken from the house's ERA5 weather file.
+WEATHER_COLUMNS = ("outdoor_temp_c", "wind_speed_ms", "solar_radiation_w_m2")
 
 # The two heat-supply series: name -> column of the combined series.
 HEAT_SERIES = {
@@ -113,7 +116,10 @@ COLUMNS: dict[str, tuple[str, str]] = {
         "Thermostat's own sensor; the mean over thermostats if there are several",
     ),
     "heat_setpoint_c": ("°C", "Heating setpoint; the mean over thermostats"),
-    "outdoor_temp_c": ("°C", "Outdoor temperature from the thermostats' weather feed"),
+    "outdoor_temp_c": (
+        "°C",
+        "ERA5 outdoor temperature, interpolated from hourly values",
+    ),
     "wind_speed_ms": ("m/s", "ERA5 wind speed, interpolated from hourly values"),
     "solar_radiation_w_m2": (
         "W/m²",
@@ -417,25 +423,32 @@ def _unit_series(
 
 def _weather(house_id: int, index: pd.DatetimeIndex) -> tuple[pd.DataFrame, str]:
     """ERA5 weather on the thermostat timestamps, and a note on its coverage."""
-    columns = ["outdoor_temp_era5_c", "wind_speed_ms", "solar_radiation_w_m2"]
-    hourly = load_hourly_weather(house_id)
+    columns = list(WEATHER_COLUMNS)
+    hourly = load_thermostat_weather(house_id)
     if hourly is None:
         return pd.DataFrame(np.nan, index=index, columns=columns), (
-            "This house has no `weather_data.csv`, so wind speed and solar "
-            "radiation are blank."
+            f"House {house_id:05d} has no weather file in `data/weather/thermostat/`, "
+            "so outdoor temperature, wind speed, and solar radiation are blank."
         )
     hourly = hourly.reindex(columns=columns)
     combined = hourly.reindex(hourly.index.union(index))
     # Between two hourly values there are 11 five-minute timestamps.
     filled = combined.interpolate(method="time", limit=11, limit_area="inside")
     weather = filled.reindex(index)
-    covered = weather["wind_speed_ms"].notna().mean()
+    covered = weather["outdoor_temp_c"].notna().mean()
     first, last = hourly.index.min(), hourly.index.max()
-    return weather, (
-        f"ERA5 weather (`weather_data.csv`) covers {first:%Y-%m-%d} to "
-        f"{last:%Y-%m-%d}, {covered:.0%} of the thermostat record. Wind speed "
-        "and solar radiation are blank outside it."
+    note = (
+        "Outdoor temperature, wind speed, and solar radiation are hourly ERA5 "
+        f"weather (`data/weather/thermostat/house_{house_id:05d}.csv`), "
+        "interpolated to the 5-minute timestamps."
     )
+    if covered < 0.995:
+        note += (
+            f" The file covers {first:%Y-%m-%d} to {last:%Y-%m-%d}, {covered:.0%} "
+            "of the thermostat record; outside it they are blank, so those "
+            "intervals can't be used."
+        )
+    return weather, note
 
 
 def _flag_windows(
@@ -505,17 +518,7 @@ def load_house(house_id: int) -> HouseData:
     ).mask(settings.isna().any(axis=1))
     cooling = _column(frames, "cool_stage_1_sec", index).max(axis=1) / TIMESTEP_SECS
     weather, weather_note = _weather(house_id, index)
-    outdoor = fahrenheit_to_celsius(
-        _column(frames, "outdoor_temp_f", index).mean(axis=1)
-    )
     notes = [weather_note]
-    if outdoor.isna().all():
-        outdoor = weather["outdoor_temp_era5_c"]
-        notes.append(
-            "The thermostat data have no outdoor temperature, so `outdoor_temp_c` is "
-            "ERA5 temperature from `weather_data.csv`, interpolated from hourly "
-            "values."
-        )
     windows = exclusion_windows(house_id)
 
     data = pd.DataFrame(
@@ -527,7 +530,7 @@ def load_house(house_id: int) -> HouseData:
             "heat_setpoint_c": fahrenheit_to_celsius(
                 _mean_if_complete(_column(frames, "heat_setpoint_f", index))
             ),
-            "outdoor_temp_c": outdoor,
+            "outdoor_temp_c": weather["outdoor_temp_c"],
             "wind_speed_ms": weather["wind_speed_ms"],
             "solar_radiation_w_m2": weather["solar_radiation_w_m2"],
             "cooling_runtime_frac": cooling,
@@ -551,10 +554,6 @@ def load_house(house_id: int) -> HouseData:
                 f"Unit {unit.equipment_id} has no on-delay in `equipment.csv`, so "
                 f"{DEFAULT_ON_DELAY_SECS:.0f} s is used."
             )
-    if data["outdoor_temp_c"].isna().all():
-        notes.append(
-            "No outdoor temperature is available, so `outdoor_temp_c` is blank."
-        )
     return HouseData(
         house_id=house_id,
         data=data,

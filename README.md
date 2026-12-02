@@ -348,8 +348,7 @@ One folder per house, same `house_id` as the thermostat folders. Each folder
 holds that house's gas-bill CSV as `data.csv`, with one row per billing
 period, and hourly outdoor weather as `weather_data.csv` (ERA5
 `temperature (degC)`, wind speed, solar radiation, and more, in local time
-with daylight saving). House 00023's folder holds only `weather_data.csv`; it
-has no bill data. The bill columns:
+with daylight saving). The bill columns:
 
 | Column                                    | Meaning                                    |
 | ----------------------------------------- | ------------------------------------------ |
@@ -381,9 +380,8 @@ Each file's temperature tracks its house's ecobee outdoor temperature closely
   thermostat record (one of two winters), 00032 and 00063 about 75%, and 00043
   93%. House 00002's file has many short gaps.
 
-The `weather_data.csv` files under `data/utility_bill/` (houses 00001–00005 and
-00023) are the same kind of ERA5 data; the bill notebook and
-`utils.thermostat.load_house()` read those.
+The `weather_data.csv` files under `data/utility_bill/` (houses 00001–00005)
+are the same kind of ERA5 data, used by the bill notebook.
 
 ## Notebooks
 
@@ -409,7 +407,7 @@ combines them.
 `utils.thermostat.load_house(house_id)` reads every thermostat of a house and
 the equipment each one controls (`equipment.csv`), and returns one 5-minute
 series for the whole house: two heat-supply series, indoor, setpoint, and
-outdoor temperature, ERA5 wind and solar where `weather_data.csv` exists, and
+outdoor temperature, wind, and solar radiation from the house's ERA5 file, and
 flags. The rules:
 
 - **Thermostats sharing a unit** (zones on one furnace): the unit's runtime in
@@ -425,8 +423,9 @@ flags. The rules:
   and no remote sensors, so they use `indoor_temp_f`. Some thermostat sensors
   read warm (houses 00061, 00013, 00067); the report shows each one's winter
   offset from ecobee's average.
-- **Outdoor temperature** is the thermostats' weather feed, or ERA5 from
-  `weather_data.csv` where the thermostat data have none (house 00023).
+- **Weather** (outdoor temperature, wind speed, solar radiation) is the
+  house's hourly ERA5 file in `data/weather/thermostat/`, interpolated to the
+  5-minute timestamps. It's blank outside the file's coverage.
 - **On-delay:** taken once at the start of each heating cycle, not in every
   interval with runtime. A cycle starts in an interval with runtime if the
   furnace wasn't heating at its start (`system_mode`) or the previous interval

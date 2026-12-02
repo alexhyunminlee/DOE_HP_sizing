@@ -421,11 +421,9 @@ from the regression. The pattern is the same.
 - **Electric resistance heat,** measured directly, not an ecobee export. Its
   file has its own 7 columns (see the README); heat supplied is the measured
   power.
-- Record covers 8 days only (2024-11-27 to 2024-12-05), so the design-load fit
-  rests on a handful of nights.
-- **No outdoor temperature in the record.** Outdoor temperature comes from ERA5
-  weather (`data/utility_bill/house_00023/weather_data.csv`, the same data as
-  `data/weather/thermostat/house_00023.csv`), in local time like the record.
+- Record covers 8 days only (2024-11-27 to 2024-12-05).
+- **No outdoor temperature in the record.** The analysis uses ERA5 weather
+  (`data/weather/thermostat/house_00023.csv`), in local time like the record.
 
 ### House 26
 
@@ -574,9 +572,7 @@ from the regression. The pattern is the same.
   the difference at 9.6 °F.
 - The temperature the thermostat controls on comes from the other sensors, so
   the thermostat is probably near a heat source. The analysis uses
-  `thermostat_temp_f` for every house (see the README), so this house's indoor
-  temperature there is about 7 °F high; `indoor_temp_f` is the more
-  representative reading here.
+  `thermostat_temp_f` (see the README).
 
 ### House 65
 

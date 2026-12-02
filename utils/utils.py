@@ -168,36 +168,24 @@ def load_weather(house_id: int) -> pd.Series:
     return series.dropna().sort_index()
 
 
-WEATHER_COLUMNS = {
-    "temperature (degC)": "outdoor_temp_era5_c",
-    "wind_speed (m/s)": "wind_speed_ms",
-    "surface_solar_radiation (W/m^2)": "solar_radiation_w_m2",
-}
+def thermostat_weather_path(house_id: int) -> Path:
+    return (
+        project_root() / "data" / "weather" / "thermostat" / f"house_{house_id:05d}.csv"
+    )
 
 
-def load_hourly_weather(house_id: int) -> pd.DataFrame | None:
-    """Hourly ERA5 weather from ``weather_data.csv``, or None if there is none.
+def load_thermostat_weather(house_id: int) -> pd.DataFrame | None:
+    """Hourly ERA5 weather from ``data/weather/thermostat/house_#####.csv``.
 
-    Timestamps are local clock time with daylight saving, like the thermostat
-    files: the November fall-back hour appears twice. Both copies of that hour
-    are dropped, since they can't be matched to the thermostat readings.
+    Indexed by local timestamp, with daylight saving, like the thermostat
+    files. Both copies of the November fall-back hour are dropped, as in the
+    thermostat data. Returns None if the house has no weather file.
     """
-    path = weather_data_path(house_id)
+    path = thermostat_weather_path(house_id)
     if not path.is_file():
         return None
-    weather = pd.read_csv(path)
-    index = pd.DatetimeIndex(
-        pd.to_datetime(weather.iloc[:, 0], format="mixed"), name="timestamp"
-    )
-    frame = pd.DataFrame(
-        {
-            name: pd.to_numeric(weather[column], errors="coerce").to_numpy()
-            for column, name in WEATHER_COLUMNS.items()
-            if column in weather.columns
-        },
-        index=index,
-    )
-    return frame.loc[~frame.index.duplicated(keep=False)].sort_index()
+    weather = pd.read_csv(path, parse_dates=["timestamp"]).set_index("timestamp")
+    return weather.loc[~weather.index.duplicated(keep=False)].sort_index()
 
 
 def load_utility_bill(path: Path) -> pd.DataFrame:
