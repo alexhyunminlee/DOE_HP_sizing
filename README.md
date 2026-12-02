@@ -166,33 +166,26 @@ folders below. Columns from the survey are prefixed `survey.`:
 | `survey.n_floors`                    | Number of floors (`1`, `1.5`, `2`, or `3`)                                                                                                                                      |
 | `survey.house_type`                  | Housing type, for example `Single Family Detached`; `Unknown` if not reported                                                                                                   |
 
-### `data/metadata/exclusion_windows.csv`
-
-Time windows to leave out of analysis, one row per window. It mirrors the
-"Time windows to exclude" tables in `data/anomalies.md`, where the evidence
-for each window is.
-
-| Column          | Meaning                                                                                                                                        |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `house_id`      | Zero-padded five-digit house ID                                                                                                                |
-| `thermostat_id` | Thermostat whose data show the problem                                                                                                         |
-| `start`, `end`  | Local time. `start` is the first reading to drop, `end` the first to keep                                                                      |
-| `kind`          | `heating_failure` (heat was called but little arrived, so heat supplied is overstated) or `indoor_unrepresentative` (indoor reading not valid) |
-
-`utils.thermostat.load_house()` flags these windows in its `exclude_heat` and
-`exclude_indoor` columns.
-
 ### `data/metadata/design_load_settings.csv`
 
 One row per house: how its nightly data are extracted for the design-load fit,
-and the design condition the fit is extrapolated to.
+the design condition the fit is extrapolated to, and any time windows to leave
+out of analysis.
 
-| Column                                          | Meaning                                                                                                                                                    |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `house_id`                                      | Zero-padded five-digit house ID                                                                                                                            |
-| `method`                                        | `setback` (the house lowers its setpoint at night; 60 houses) or `constant_setpoint` (it doesn't; 14 houses, including the metered house 00023)            |
-| `window_start`, `window_end`                    | The night window, local time (`HH:MM`), set per house to cover its night schedule. A window that ends earlier in the day than it starts runs past midnight |
-| `design_indoor_temp_f`, `design_outdoor_temp_f` | Design condition the fit is extrapolated to, °F                                                                                                            |
+| Column                                          | Meaning                                                                                                                                                                                |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `house_id`                                      | Zero-padded five-digit house ID                                                                                                                                                        |
+| `method`                                        | `setback` (the house lowers its setpoint at night; 60 houses) or `constant_setpoint` (it doesn't; 14 houses, including the metered house 00023)                                        |
+| `window_start`, `window_end`                    | The night window, local time (`HH:MM`), set per house to cover its night schedule. A window that ends earlier in the day than it starts runs past midnight                             |
+| `design_indoor_temp_f`, `design_outdoor_temp_f` | Design condition the fit is extrapolated to, °F                                                                                                                                        |
+| `exclusion_start`, `exclusion_end`              | Time windows to leave out of analysis, local time (`YYYY-MM-DD HH:MM`). `exclusion_start` is the first reading to drop, `exclusion_end` the first to keep. Empty if the house has none |
+| `exclusion_reason`                              | `heating_failure` (heat was called but little arrived, so heat supplied is overstated) or `indoor_unrepresentative` (indoor reading not valid)                                         |
+
+A house with more than one window lists them separated by `;`, in the same
+order in all three exclusion columns. The evidence for each window is under
+"Time windows to exclude" in `data/anomalies.md`.
+`utils.thermostat.load_house()` flags these windows in its `exclude_heat` and
+`exclude_indoor` columns.
 
 ### `data/thermostat/house_<house_id>/`
 

@@ -132,7 +132,8 @@ There are two kinds of window:
    indoor temperature.
 
 "From" is the first reading to drop; "To" is the first reading to keep. The
-same windows are in `data/metadata/exclusion_windows.csv`, which
+same windows are in the exclusion columns of
+`data/metadata/design_load_settings.csv`, which
 `utils.thermostat.load_house()` uses to set its `exclude_heat` and
 `exclude_indoor` flags.
 
@@ -740,7 +741,7 @@ Each entry covers:
 - how to handle it in analysis;
 - any open question, also listed under "Open questions";
 - any time window to exclude, also listed under "Time windows to exclude" and
-  added to `data/metadata/exclusion_windows.csv`.
+  added to the exclusion columns of `data/metadata/design_load_settings.csv`.
 
 This file is tracked in git. Use house, thermostat, and sensor numbers only:
 never room labels, people's names, folder names, or schedule details.

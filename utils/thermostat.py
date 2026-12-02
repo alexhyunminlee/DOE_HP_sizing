@@ -141,7 +141,7 @@ COLUMNS: dict[str, tuple[str, str]] = {
     "heating_enabled": ("yes/no", "Every thermostat set to heat or auto"),
     "exclude_heat": (
         "yes/no",
-        "Inside a heating-failure window (data/metadata/exclusion_windows.csv)",
+        "Inside a heating-failure window (data/metadata/design_load_settings.csv)",
     ),
     "exclude_indoor": (
         "yes/no",
@@ -208,14 +208,39 @@ def read_thermostat(house_id: int, thermostat_id: int) -> pd.DataFrame:
     return frame
 
 
-def exclusion_windows(house_id: int) -> pd.DataFrame:
-    """Rows of ``data/metadata/exclusion_windows.csv`` for one house.
+EXCLUSION_COLUMNS = {
+    "exclusion_start": "start",
+    "exclusion_end": "end",
+    "exclusion_reason": "reason",
+}
 
-    ``start`` is the first reading to drop and ``end`` the first to keep.
+
+def exclusion_windows(house_id: int) -> pd.DataFrame:
+    """The house's exclusion windows, from ``data/metadata/design_load_settings.csv``.
+
+    One row per window: ``start`` is the first reading to drop, ``end`` the
+    first to keep, and ``reason`` is ``heating_failure`` or
+    ``indoor_unrepresentative``. Empty if the house has none.
     """
-    path = project_root() / "data" / "metadata" / "exclusion_windows.csv"
-    windows = pd.read_csv(path, dtype={"house_id": str}, parse_dates=["start", "end"])
-    return windows.loc[windows.house_id.astype(int).eq(house_id)].reset_index(drop=True)
+    path = project_root() / "data" / "metadata" / "design_load_settings.csv"
+    table = pd.read_csv(path, dtype=str, keep_default_na=False)
+    cells = table.loc[table.house_id.astype(int).eq(house_id), list(EXCLUSION_COLUMNS)]
+    values = {
+        name: [
+            part.strip() for cell in cells[column] if cell for part in cell.split(";")
+        ]
+        for column, name in EXCLUSION_COLUMNS.items()
+    }
+    if len({len(parts) for parts in values.values()}) > 1:
+        message = (
+            f"House {house_id:05d}: the exclusion columns of {path.name} list "
+            "different numbers of windows."
+        )
+        raise ValueError(message)
+    windows = pd.DataFrame(values, columns=list(EXCLUSION_COLUMNS.values()))
+    windows["start"] = pd.to_datetime(windows["start"])
+    windows["end"] = pd.to_datetime(windows["end"])
+    return windows
 
 
 def indoor_column(frame: pd.DataFrame) -> str:
@@ -461,10 +486,10 @@ def _weather(house_id: int, index: pd.DatetimeIndex) -> tuple[pd.DataFrame, str]
 
 
 def _flag_windows(
-    index: pd.DatetimeIndex, windows: pd.DataFrame, kind: str
+    index: pd.DatetimeIndex, windows: pd.DataFrame, reason: str
 ) -> pd.Series:
     flag = pd.Series(False, index=index)
-    for window in windows.loc[windows.kind.eq(kind)].itertuples():
+    for window in windows.loc[windows.reason.eq(reason)].itertuples():
         flag |= (index >= window.start) & (index < window.end)
     return flag
 

@@ -286,10 +286,12 @@ if not shared.empty:
 
 windows = exclusion_windows(house_id)
 if not windows.empty:
-    print("Exclusion windows from `data/metadata/exclusion_windows.csv` are flagged:\n")
+    print(
+        "Exclusion windows from `data/metadata/design_load_settings.csv` are flagged:\n"
+    )
     for window in windows.itertuples():
         print(
-            f"- {window.kind.replace('_', ' ')}, thermostat {window.thermostat_id}: "
+            f"- {window.reason.replace('_', ' ')}: "
             f"{window.start:%Y-%m-%d %H:%M} to {window.end:%Y-%m-%d %H:%M}"
         )
     print()
