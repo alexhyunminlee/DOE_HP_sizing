@@ -2,7 +2,7 @@
 
 Gas furnaces deliver less heat at altitude. `data/equipment/equipment.csv`
 stores the sea-level ratings only. `utils/equipment.py` computes the output at
-each house's elevation (`data/metadata/elevation.csv`) at analysis time, using
+each house's elevation (`elevation_ft` in `data/metadata/survey.csv`) at analysis time, using
 the rule each manufacturer gives for that model. This file records those rules
 and their sources.
 
@@ -119,14 +119,14 @@ What each source says:
 
 | House | Unit                       | Elevation (ft) | Rule                    | Factor |
 | ----- | -------------------------- | -------------- | ----------------------- | ------ |
-| 10    | Carrier 59SC5B060          | 5,030          | `carrier_59sc5_2pct`    | 0.899  |
-| 15    | American Standard AUH1B080 | 3,996          | `trane_uh1_dh1_4pct`    | 0.840  |
-| 28    | Rheem R96VA070             | 5,397          | `rheem_r96v_4pct`       | 0.784  |
-| 29    | Payne PG8MAA036070         | 2,703          | `payne_pg8m_4pct`       | 0.892  |
-| 41    | Lennox ML180UH110          | 6,035          | `lennox_ml180_manifold` | 0.828  |
-| 64    | Goodman GPG1425060         | 2,389          | `goodman_gpg_natural`   | 0.957  |
-| 66    | York PCG6B601252           | ~5,290         | `york_pcg6_4pct`        | 0.788  |
-| 69    | Lennox G60UH-48C-110       | 6,035          | `lennox_g60uh_natural`  | 0.895  |
+| 10    | Carrier 59SC5B060          | 5,036          | `carrier_59sc5_2pct`    | 0.899  |
+| 15    | American Standard AUH1B080 | 4,058          | `trane_uh1_dh1_4pct`    | 0.838  |
+| 28    | Rheem R96VA070             | 5,351          | `rheem_r96v_4pct`       | 0.786  |
+| 29    | Payne PG8MAA036070         | 2,700          | `payne_pg8m_4pct`       | 0.892  |
+| 41    | Lennox ML180UH110          | 6,010          | `lennox_ml180_manifold` | 0.829  |
+| 64    | Goodman GPG1425060         | 2,490          | `goodman_gpg_natural`   | 0.956  |
+| 66    | York PCG6B601252           | 5,282          | `york_pcg6_4pct`        | 0.789  |
+| 69    | Lennox G60UH-48C-110       | 6,010          | `lennox_g60uh_natural`  | 0.895  |
 
 All other houses are at or below 2,000 ft, so their factor is 1.0.
 
@@ -137,8 +137,8 @@ All other houses are at or below 2,000 ft, so their factor is 1.0.
   required fires at about the natural derate instead.
 - **Local gas.** Some utilities at altitude supply gas with a lower heating
   value. Whether an orifice change is needed then depends on the local gas.
-- **House 66's elevation is approximate** (city level), so its factor is
-  uncertain by about ±2%.
+- **Elevations are city level.** Each house's elevation is the elevation of
+  its city, not of the house itself.
 - **House 28's rule is unconfirmed.** The R96V's base elevation (sea level or
   2,000 ft) is assumed, not read from its manual.
 
@@ -150,7 +150,7 @@ from utils.equipment import adjusted_output_btuh, load_equipment
 equipment = (
     load_equipment()
 )  # adds elevation_ft, derate_rule, derate_factor, *_adjusted_output_btuh
-adjusted_output_btuh(68000, "Rheem", "R96VA0702317MSA", 5397)  # 53,320 BTU/h
+adjusted_output_btuh(68000, "Rheem", "R96VA0702317MSA", 5351)  # 53,445 BTU/h
 ```
 
 ## Sources

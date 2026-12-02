@@ -220,10 +220,13 @@ def adjusted_output_btuh(
 
 
 def load_elevation() -> pd.Series:
-    """Elevation in feet, indexed by integer house_id."""
-    path = project_root() / "data" / "metadata" / "elevation.csv"
-    elevation = pd.read_csv(path, dtype={"house_id": str})
-    return elevation.set_index(elevation.house_id.astype(int)).elevation_ft
+    """Elevation of each house's city in feet, indexed by integer house_id.
+
+    From the ``elevation_ft`` column of ``data/metadata/survey.csv``.
+    """
+    path = project_root() / "data" / "metadata" / "survey.csv"
+    survey = pd.read_csv(path, dtype={"house_id": str})
+    return survey.set_index(survey.house_id.astype(int)).elevation_ft
 
 
 def load_equipment() -> pd.DataFrame:

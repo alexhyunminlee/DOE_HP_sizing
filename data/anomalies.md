@@ -445,7 +445,7 @@ from the regression. The pattern is the same.
   for 20 s after the on-delay, whatever stage the thermostat calls for. The
   thermostat doesn't log this, so it has to be modeled from cycle starts.
   `equipment.csv` has `on_delay` 33 and `high_fire_start_secs` 20.
-- At 5,397 ft, output is about 78% of rating (see
+- At 5,351 ft, output is about 79% of rating (see
   `context/altitude_derating.md`).
 - The thermostat logs real stage 2 calls: 183 intervals, 1.7% of heating time.
 
@@ -595,8 +595,8 @@ from the regression. The pattern is the same.
   - York's instructions say to set it OFF when a two-stage thermostat is
     used, and this one is two-stage.
   - If it was left on, some high-fire time isn't logged as stage 2.
-- **Elevation is approximate** (city level, about 5,290 ft), and output at
-  that elevation is about 79% of rating.
+- At 5,282 ft, output is about 79% of rating (see
+  `context/altitude_derating.md`).
 
 ### House 67
 

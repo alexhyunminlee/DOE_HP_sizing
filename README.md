@@ -151,30 +151,20 @@ house's entry before analyzing it.
 
 ### `data/metadata/survey.csv`
 
-One row per house (74 houses) with the homeowner survey responses. The
-`house_id` is a zero-padded five-digit string (for example `00001`) and is the
-key that links to the thermostat folders below. Every other column is prefixed
-`survey.` to mark its source:
+One row per house (75 houses) with the homeowner survey responses and the
+elevation of each house's city. The `house_id` is a zero-padded five-digit
+string (for example `00001`) and is the key that links to the thermostat
+folders below. Columns from the survey are prefixed `survey.`:
 
-| Column                               | Meaning                                                                       |
-| ------------------------------------ | ----------------------------------------------------------------------------- |
-| `house_id`                           | Zero-padded five-digit house ID                                               |
-| `survey.city`, `survey.state`        | Location of the house                                                         |
-| `survey.conditioned_floor_area_sqft` | Conditioned floor area reported by the homeowner, ft²                         |
-| `survey.original_construction_year`  | Year the house was built                                                      |
-| `survey.n_floors`                    | Number of floors (`1`, `1.5`, `2`, or `3`)                                    |
-| `survey.house_type`                  | Housing type, for example `Single Family Detached`; `Unknown` if not reported |
-
-### `data/metadata/elevation.csv`
-
-One row per house with the elevation used to adjust furnace output for
-altitude (see `utils/equipment.py`).
-
-| Column             | Meaning                                                                                                                                                                                     |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `house_id`         | Zero-padded five-digit house ID                                                                                                                                                             |
-| `elevation_ft`     | Elevation of the house, ft                                                                                                                                                                  |
-| `elevation_source` | `equipment_specs` (the elevation listed with the house's equipment specs) or `city_approximate` (the city's approximate elevation, for houses 00003, 00012, 00023, 00063, 00066, and 00074) |
+| Column                               | Meaning                                                                                                                                                                         |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `house_id`                           | Zero-padded five-digit house ID                                                                                                                                                 |
+| `survey.city`, `survey.state`        | Location of the house                                                                                                                                                           |
+| `elevation_ft`                       | Elevation of the city in `survey.city` and `survey.state`, ft, from GeoNames (Open-Meteo geocoding API). Used to adjust furnace output for altitude (see `utils/equipment.py`). |
+| `survey.conditioned_floor_area_sqft` | Conditioned floor area reported by the homeowner, ft²                                                                                                                           |
+| `survey.original_construction_year`  | Year the house was built                                                                                                                                                        |
+| `survey.n_floors`                    | Number of floors (`1`, `1.5`, `2`, or `3`)                                                                                                                                      |
+| `survey.house_type`                  | Housing type, for example `Single Family Detached`; `Unknown` if not reported                                                                                                   |
 
 ### `data/metadata/exclusion_windows.csv`
 

@@ -24,7 +24,7 @@ Only source information: the thermostat-to-equipment mapping, manufacturer,
 equipment type, model number, staging, rated input and output by stage, rated
 AFUE, on-delay, and the high-fire start time. Nothing derived is stored there.
 Calculated efficiency and altitude-adjusted output are computed when needed.
-Elevation is in `data/metadata/elevation.csv`.
+Elevation is `elevation_ft` in `data/metadata/survey.csv`.
 
 - **Stages.** `stage_1_*` is the single stage, or low fire on a two-stage
   furnace. `stage_2_*` is high fire.
