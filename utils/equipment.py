@@ -251,3 +251,16 @@ def load_equipment() -> pd.DataFrame:
             equipment[f"{stage}_output_btuh"] * equipment.derate_factor
         )
     return equipment
+
+
+def house_equipment(house_id: int) -> pd.DataFrame:
+    """``load_equipment()`` rows for one house: one per thermostat.
+
+    Raises ValueError if the house has no row in ``equipment.csv``.
+    """
+    equipment = load_equipment()
+    rows = equipment.loc[equipment.house_id.eq(house_id)].reset_index(drop=True)
+    if rows.empty:
+        message = f"House {house_id:05d} has no row in data/equipment/equipment.csv."
+        raise ValueError(message)
+    return rows

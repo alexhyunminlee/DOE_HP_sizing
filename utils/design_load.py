@@ -1,20 +1,46 @@
-"""Heating design load estimated from nighttime setback periods.
+"""Heating design load estimated from nightly averages, following the MATLAB scripts.
 
-The pipeline has four steps, each a function below:
+The pipeline has five steps:
 
-1. ``load_design_load_data``: read one thermostat CSV and derive heat supply.
-2. ``nighttime_daily_averages``: extract each night's setback and recovery
-   period and average it by day.
-3. ``fit_1r1c``: fit heat supply = UA x (indoor - outdoor temperature) -
-   internal gains by non-negative least squares.
-4. ``predict_design_load``: extrapolate the fit to the design temperature
-   difference with a prediction interval.
+1. ``utils.thermostat.load_house``: combine a house's thermostats and heating
+   units into one 5-minute heat-supply series.
+2. ``nightly_averages``: cut one segment per night out of the series, inside
+   the house's night window, and average each segment into one point.
+3. ``balance_point``: split the nights at the indoor-outdoor temperature
+   difference (ΔT) that minimizes the overall RMSE of a two-part model, a
+   constant below and a straight line above, as the utility-bill notebook
+   does (``utils.bill.find_optimal_threshold``). Only nights above it, where
+   heat supply rises with ΔT, are fitted. This replaces MATLAB's runtime
+   cutoff.
+4. ``fit_1r1c``: fit heat supply = UA x ΔT - internal gains by least squares
+   with both coefficients non-negative (MATLAB ``lsqlin`` with zero lower
+   bounds). No outliers are removed.
+5. ``predict_design_load``: extrapolate the fit to the design ΔT with a 95%
+   prediction interval.
+
+``analyze_house`` runs steps 2-5 for each heat series.
+
+Each house's method, night window, and design temperatures are in
+``data/metadata/design_load_settings.csv``, copied from its MATLAB script:
+
+- **Setback** (``Step3b_Nighttime_Setback.m``): a night starts at the first
+  interval at or after the window start in which the heater is off, and runs
+  to the first interval after the window end. Nights shorter than 60
+  intervals (5 h) are dropped.
+- **Constant setpoint** (``Step3a_Constant_Setpoint.m``): within the window, a
+  night runs from the interval before the first heating cycle starts to the
+  interval in which the last one starts, so it covers whole cycles. Nights
+  shorter than 36 intervals (3 h) are dropped.
+
+Unlike most of the MATLAB setback scripts, which averaged by calendar date and
+so mixed one night's evening with the previous night's morning, each night's
+segment is averaged as one point.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
+from typing import Literal
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
@@ -25,115 +51,259 @@ from scipy import stats
 from scipy.optimize import lsq_linear
 
 from utils.utils import (
-    BTUH_TO_KW,
     INDOOR_TEMP_COLOR,
     KW_TO_BTUH,
     SETPOINT_COLOR,
     fahrenheit_to_celsius,
+    project_root,
     r_squared,
 )
 
 DESIGN_COLOR = "darkorange"
+TIMESTEP = pd.Timedelta(minutes=5)
+Method = Literal["setback", "constant_setpoint"]
+
+# Minimum night length (intervals) from the MATLAB scripts.
+MIN_INTERVALS = {"setback": 60, "constant_setpoint": 36}
+# The balance-point split leaves at least this many nights to fit.
+MIN_NIGHTS_ABOVE = 3
+BELOW_COLOR = "darkgrey"
+# House 00023's MATLAB script counts its metered heater as on above 1 kW.
+METERED_ON_KW = 1.0
+# Columns a 5-minute interval needs to be used.
+REQUIRED = [
+    "heat_supplied_low_fire_kw",
+    "heat_supplied_high_fire_kw",
+    "indoor_temp_c",
+    "outdoor_temp_c",
+]
 
 
-def load_design_load_data(
-    path: Path,
-    timestep_secs: float,
-    q_max_btuh: float,
-    heater_startup_secs: float,
-) -> pd.DataFrame:
-    """Indoor and outdoor temperature, runtime fraction, and heat supply.
+@dataclass(frozen=True)
+class DesignSettings:
+    """One row of ``data/metadata/design_load_settings.csv``."""
 
-    The runtime fraction (``rtf``) excludes the heater's start-up seconds from
-    each interval in which the heat stage ran, and the heat supply in kW is
-    that fraction of the stage's rated capacity. Duplicate timestamps and rows
-    with missing values are dropped.
+    house_id: int
+    method: Method
+    window_start: str
+    window_end: str
+    design_indoor_temp_f: float
+    design_outdoor_temp_f: float
 
-    Raises ValueError if no complete rows remain.
-    """
-    thermostat = pd.read_csv(path, parse_dates=["timestamp"])
-    runtime_secs = thermostat["heat_stage_1_sec"]
-    effective_secs = (runtime_secs - heater_startup_secs).clip(lower=0)
-    rtf = effective_secs.where(runtime_secs > 0, 0.0) / timestep_secs
-    data = pd.DataFrame(
-        {
-            "indoor_temp_c": fahrenheit_to_celsius(
-                thermostat["indoor_temp_f"]
-            ).to_numpy(),
-            "outdoor_temp_c": fahrenheit_to_celsius(
-                thermostat["outdoor_temp_f"]
-            ).to_numpy(),
-            "rtf": rtf.to_numpy(),
-            "heat_supply_kw": (rtf * q_max_btuh * BTUH_TO_KW).to_numpy(),
-        },
-        index=pd.DatetimeIndex(thermostat["timestamp"], name="timestamp"),
-    )
-    data = data.loc[~data.index.duplicated(keep="first")].sort_index().dropna()
-    if data.empty:
-        message = f"{path.name} has no complete rows."
-        raise ValueError(message)
-    return data
-
-
-def _minutes_of_day(clock: str) -> int:
-    hours, minutes = clock.split(":")
-    return int(hours) * 60 + int(minutes)
-
-
-def nighttime_daily_averages(
-    data: pd.DataFrame,
-    setback_start: str = "21:00",
-    setback_end: str = "13:00",
-    minimum_rows_per_day: int = 60,
-    minimum_rtf: float = 0.05,
-    minimum_days: int = 4,
-) -> pd.DataFrame:
-    """Daily averages over each night's setback and recovery period.
-
-    A night starts at the first interval at or after ``setback_start`` in
-    which the heater is off, and runs until the first interval after
-    ``setback_end`` the next day. The extracted rows are averaged by calendar
-    day. Days with fewer than ``minimum_rows_per_day`` rows or an average
-    runtime fraction at or below ``minimum_rtf`` are dropped.
-
-    Raises ValueError if fewer than ``minimum_days`` days remain.
-    """
-    start_minute = _minutes_of_day(setback_start)
-    end_minute = _minutes_of_day(setback_end)
-    minutes = (data.index.hour * 60 + data.index.minute).to_numpy()
-    rtf = data["rtf"].to_numpy()
-    n_rows = len(data)
-
-    evening = data.index[minutes >= start_minute]
-    segments = []
-    for day in evening.normalize().unique()[:-1]:
-        position = data.index.get_loc(evening[evening.normalize() == day][0])
-        while position < n_rows and rtf[position] > 0:
-            position += 1
-        start = position
-        while position < n_rows and (
-            minutes[position] <= end_minute or minutes[position] >= start_minute
-        ):
-            position += 1
-        if position >= n_rows:
-            break
-        segments.append(data.iloc[start : position + 1])
-    if not segments:
-        message = "No nighttime setback periods were found."
-        raise ValueError(message)
-
-    nights = pd.concat(segments)
-    by_day = nights.groupby(nights.index.normalize())
-    daily = by_day.mean().loc[by_day.size() >= minimum_rows_per_day]
-    daily = daily.loc[daily["rtf"] > minimum_rtf]
-    daily.index.name = "day"
-    if len(daily) < minimum_days:
-        message = (
-            f"Only {len(daily)} usable days after preprocessing; "
-            f"at least {minimum_days} are needed."
+    @property
+    def design_delta_temp_c(self) -> float:
+        return fahrenheit_to_celsius(self.design_indoor_temp_f) - fahrenheit_to_celsius(
+            self.design_outdoor_temp_f
         )
+
+    @property
+    def min_intervals(self) -> int:
+        return MIN_INTERVALS[self.method]
+
+
+def design_settings(house_id: int) -> DesignSettings:
+    """The house's row of ``design_load_settings.csv``.
+
+    Raises ValueError if the house has none.
+    """
+    path = project_root() / "data" / "metadata" / "design_load_settings.csv"
+    table = pd.read_csv(path, dtype={"house_id": str})
+    rows = table.loc[table.house_id.astype(int).eq(house_id)]
+    if rows.empty:
+        message = f"House {house_id:05d} has no row in {path.name}."
         raise ValueError(message)
-    return daily
+    row = rows.iloc[0]
+    return DesignSettings(
+        house_id=house_id,
+        method=row.method,
+        window_start=row.window_start,
+        window_end=row.window_end,
+        design_indoor_temp_f=float(row.design_indoor_temp_f),
+        design_outdoor_temp_f=float(row.design_outdoor_temp_f),
+    )
+
+
+def _clock(value: str) -> pd.Timedelta:
+    hours, minutes = value.split(":")
+    return pd.Timedelta(hours=int(hours), minutes=int(minutes))
+
+
+def runtime_share(data: pd.DataFrame) -> pd.Series:
+    """Runtime fraction, or for metered heat, 1 where it exceeds 1 kW."""
+    if data["runtime_frac"].notna().any():
+        return data["runtime_frac"]
+    on = data["heat_supplied_low_fire_kw"].gt(METERED_ON_KW)
+    return on.astype(float).where(data["heat_supplied_low_fire_kw"].notna())
+
+
+def _night_segment(
+    times: np.ndarray,
+    share: np.ndarray,
+    start: pd.Timestamp,
+    end: pd.Timestamp,
+    method: Method,
+) -> tuple[int, int] | None:
+    """First and last row (inclusive) of one night's segment, or None."""
+    first = int(np.searchsorted(times, np.datetime64(start)))
+    if method == "setback":
+        position = first
+        while position < len(times) and times[position] < end and share[position] > 0:
+            position += 1
+        if position >= len(times) or times[position] >= end:
+            return None
+        # MATLAB keeps the first interval after the window end.
+        last = int(np.searchsorted(times, np.datetime64(end + TIMESTEP), "right")) - 1
+        return (position, last) if last > position else None
+    stop = int(np.searchsorted(times, np.datetime64(end), "right"))
+    on = share[first:stop] > 0
+    turn_on = np.flatnonzero(~on[:-1] & on[1:])
+    if len(turn_on) < 2:
+        return None
+    # From the interval before the first cycle starts to the one in which the
+    # last cycle starts.
+    return first + int(turn_on[0]), first + int(turn_on[-1]) + 1
+
+
+def nightly_averages(data: pd.DataFrame, settings: DesignSettings) -> pd.DataFrame:
+    """One row per night in the record: its segment, averages, and length check.
+
+    Intervals without heat supplied, indoor, or outdoor temperature, or inside
+    an exclusion window, are left out first, as MATLAB's ``rmmissing`` did.
+    ``dropped`` is "too short" for nights under the method's minimum length
+    and "" for complete nights, which go on to ``balance_point``.
+    """
+    usable = data.loc[
+        data[REQUIRED].notna().all(axis=1)
+        & ~data["exclude_heat"].astype(bool)
+        & ~data["exclude_indoor"].astype(bool)
+    ]
+    share = runtime_share(usable).to_numpy()
+    times = usable.index.to_numpy()
+    start_offset, end_offset = (
+        _clock(settings.window_start),
+        _clock(settings.window_end),
+    )
+    crosses_midnight = end_offset <= start_offset
+
+    rows = []
+    for day in pd.date_range(
+        data.index[0].normalize() - pd.Timedelta(days=1),
+        data.index[-1].normalize(),
+        freq="D",
+    ):
+        start = day + start_offset
+        end = (
+            day
+            + end_offset
+            + (pd.Timedelta(days=1) if crosses_midnight else TIMESTEP * 0)
+        )
+        if start < data.index[0] or end > data.index[-1]:
+            continue
+        segment = _night_segment(times, share, start, end, settings.method)
+        if segment is None:
+            continue
+        first, last = segment
+        rows_in = usable.iloc[first : last + 1]
+        runtime = float(np.nanmean(share[first : last + 1]))
+        rows.append(
+            {
+                "night": day,
+                "start": rows_in.index[0],
+                "end": rows_in.index[-1],
+                "intervals": len(rows_in),
+                "runtime_frac": runtime,
+                "indoor_temp_c": rows_in["indoor_temp_c"].mean(),
+                "outdoor_temp_c": rows_in["outdoor_temp_c"].mean(),
+                "heat_setpoint_c": rows_in["heat_setpoint_c"].mean(),
+                "heat_supplied_low_fire_kw": rows_in[
+                    "heat_supplied_low_fire_kw"
+                ].mean(),
+                "heat_supplied_high_fire_kw": rows_in[
+                    "heat_supplied_high_fire_kw"
+                ].mean(),
+            }
+        )
+    nightly = pd.DataFrame(rows)
+    if nightly.empty:
+        return nightly
+    nightly = nightly.set_index("night")
+    too_short = nightly["intervals"] < settings.min_intervals
+    nightly["dropped"] = np.where(too_short, "too short", "")
+    return nightly
+
+
+@dataclass(frozen=True)
+class BalancePoint:
+    """Nights split at the ΔT that minimizes the two-part model's overall RMSE.
+
+    Nights at or below ``threshold_c`` are predicted by their mean heat supply
+    (``mean_below_kw``) and nights above by a straight line (``intercept_kw``
+    + ``slope_kw_per_k`` x ΔT). ``above`` marks the nights above, the ones the
+    1R1C model is fitted to. ``threshold_c`` is -inf when there are too few
+    nights to split.
+    """
+
+    heat_column: str
+    threshold_c: float
+    rmse_kw: float
+    mean_below_kw: float
+    intercept_kw: float
+    slope_kw_per_k: float
+    above: pd.Series
+    delta_temp_c: pd.Series
+    heat_kw: pd.Series
+
+    @property
+    def n_above(self) -> int:
+        return int(self.above.sum())
+
+    @property
+    def n_below(self) -> int:
+        return int((~self.above).sum())
+
+
+def balance_point(
+    nightly: pd.DataFrame, heat_column: str, min_above: int = MIN_NIGHTS_ABOVE
+) -> BalancePoint:
+    """Split nights at the ΔT that minimizes overall RMSE of a two-part model.
+
+    The same rule as ``utils.bill.find_optimal_threshold``: every night's ΔT
+    is tried as the threshold; nights at or below it are predicted by their
+    mean heat supply and nights above by an ordinary least-squares line, and
+    the threshold with the lowest RMSE over all nights wins. At least
+    ``min_above`` nights are left above it.
+    """
+    delta = nightly["indoor_temp_c"] - nightly["outdoor_temp_c"]
+    heat = nightly[heat_column].to_numpy()
+    order = np.argsort(delta.to_numpy(), kind="stable")
+    x, y = delta.to_numpy()[order], heat[order]
+    best = (np.inf, None, np.nan, np.nan, np.nan)
+    for index in range(len(x) - min_above):
+        upper_x, upper_y = x[index + 1 :], y[index + 1 :]
+        if np.ptp(upper_x) == 0:
+            continue
+        slope, intercept = np.polyfit(upper_x, upper_y, 1)
+        mean_below = y[: index + 1].mean()
+        predicted = np.concatenate(
+            [np.full(index + 1, mean_below), intercept + slope * upper_x]
+        )
+        rmse = float(np.sqrt(np.mean((y - predicted) ** 2)))
+        if rmse < best[0]:
+            best = (rmse, float(x[index]), mean_below, intercept, slope)
+    rmse, threshold, mean_below, intercept, slope = best
+    if threshold is None:
+        threshold = -np.inf
+    return BalancePoint(
+        heat_column=heat_column,
+        threshold_c=threshold,
+        rmse_kw=rmse,
+        mean_below_kw=float(mean_below),
+        intercept_kw=float(intercept),
+        slope_kw_per_k=float(slope),
+        above=delta.gt(threshold),
+        delta_temp_c=delta,
+        heat_kw=nightly[heat_column],
+    )
 
 
 @dataclass(frozen=True)
@@ -161,6 +331,10 @@ class Fit1R1C:
         return 1 / self.ua_kw_per_k
 
     @property
+    def ua_btuh_per_f(self) -> float:
+        return self.ua_kw_per_k * KW_TO_BTUH * 5 / 9
+
+    @property
     def internal_gain_btuh(self) -> float:
         return self.internal_gain_kw * KW_TO_BTUH
 
@@ -179,7 +353,10 @@ class Fit1R1C:
         return self.design_matrix(delta_temp_c) @ self.coefficients
 
     def prediction_std_kw(self, delta_temp_c: np.ndarray) -> np.ndarray:
-        """Standard error of a new day's heat supply at each temperature difference."""
+        """Standard error of a new night's heat supply at each temperature difference.
+
+        The same as MATLAB's ``sqrt(MSE * (1 + 1/n + (x - mean)^2 / Sxx))``.
+        """
         fitted = self.design_matrix(self.delta_temp_c)
         residuals = self.heat_supply_kw - fitted @ self.coefficients
         mse = float(np.sum(residuals**2)) / self.degrees_of_freedom
@@ -191,28 +368,36 @@ class Fit1R1C:
     def prediction_interval_kw(
         self, delta_temp_c: np.ndarray, confidence: float
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Lower and upper prediction bounds for a new day's heat supply."""
+        """Lower and upper prediction bounds for a new night's heat supply."""
         t_value = float(stats.t.ppf(1 - (1 - confidence) / 2, self.degrees_of_freedom))
         center = self.predict_kw(np.atleast_1d(delta_temp_c))
         half_width = t_value * self.prediction_std_kw(delta_temp_c)
         return center - half_width, center + half_width
 
 
-def fit_1r1c(daily: pd.DataFrame, alpha: float = 0.05) -> Fit1R1C:
-    """Fit the 1R1C model once to every day from ``nighttime_daily_averages``.
+def fit_1r1c(nightly: pd.DataFrame, heat_column: str, alpha: float = 0.05) -> Fit1R1C:
+    """Fit the 1R1C model once to every night given.
 
-    The F-test compares the fit against predicting the mean heat supply at
-    significance ``alpha``.
+    ``heat_column`` is the heat-supply series to fit, e.g.
+    ``heat_supplied_low_fire_kw``. Both coefficients are bounded at zero, as
+    in MATLAB's ``lsqlin`` call. The F-test compares the fit against
+    predicting the mean heat supply at significance ``alpha``.
+
+    Raises ValueError if fewer than three nights, or no spread in temperature
+    difference, are given.
     """
-    delta_temp_c = (daily["indoor_temp_c"] - daily["outdoor_temp_c"]).to_numpy()
-    heat_supply_kw = daily["heat_supply_kw"].to_numpy()
-    if len(daily) <= 2 or np.ptp(delta_temp_c) == 0:
-        message = "Not enough variation in the daily data to fit the model."
+    delta_temp_c = (nightly["indoor_temp_c"] - nightly["outdoor_temp_c"]).to_numpy()
+    heat_supply_kw = nightly[heat_column].to_numpy()
+    if len(nightly) <= 2 or np.ptp(delta_temp_c) == 0:
+        message = (
+            f"Not enough nights to fit the model ({len(nightly)} usable; at least "
+            "3 with different temperature differences are needed)."
+        )
         raise ValueError(message)
-    design = np.column_stack([delta_temp_c, -np.ones(len(daily))])
+    design = np.column_stack([delta_temp_c, -np.ones(len(nightly))])
     coefficients = lsq_linear(design, heat_supply_kw, bounds=(0, np.inf)).x
     predicted = design @ coefficients
-    dof = len(daily) - 2
+    dof = len(nightly) - 2
     sse_mean_only = float(np.sum((heat_supply_kw - heat_supply_kw.mean()) ** 2))
     sse_model = float(np.sum((heat_supply_kw - predicted) ** 2))
     return Fit1R1C(
@@ -263,19 +448,147 @@ def predict_design_load(
     )
 
 
-def plot_1r1c_fit(fit: Fit1R1C, design: DesignLoad) -> Figure:
-    """Daily heat supply against temperature difference, following dev/Figure.py.
+@dataclass(frozen=True)
+class SeriesResult:
+    """The balance-point split, 1R1C fit, and design load for one heat series.
+
+    ``fit`` and ``design`` are None when the series can't be fitted; ``error``
+    then says why.
+    """
+
+    name: str
+    heat_column: str
+    split: BalancePoint
+    fit: Fit1R1C | None
+    design: DesignLoad | None
+    error: str | None = None
+
+    @property
+    def fitted_delta_range_c(self) -> tuple[float, float]:
+        """Lowest and highest nightly ΔT among the fitted nights."""
+        return float(self.fit.delta_temp_c.min()), float(self.fit.delta_temp_c.max())
+
+    @property
+    def interpolated(self) -> bool:
+        """Whether the design ΔT lies within the fitted nights' ΔT range."""
+        low, high = self.fitted_delta_range_c
+        return low <= self.design.delta_temp_c <= high
+
+
+@dataclass(frozen=True)
+class HouseAnalysis:
+    """Nights, balance-point splits, fits, and design loads for one house.
+
+    ``series`` is keyed "low fire" and "high fire", or "both" when the two
+    heat series are identical.
+    """
+
+    house_id: int
+    settings: DesignSettings
+    nightly: pd.DataFrame
+    series: dict[str, SeriesResult]
+
+    @property
+    def complete_nights(self) -> pd.DataFrame:
+        if self.nightly.empty:
+            return self.nightly
+        return self.nightly.loc[self.nightly["dropped"].eq("")]
+
+
+def analyze_house(
+    data: pd.DataFrame,
+    settings: DesignSettings,
+    heat_series: dict[str, str],
+) -> HouseAnalysis:
+    """Run steps 2-5 of the pipeline for each heat series.
+
+    ``data`` is ``load_house(house_id).data``; ``heat_series`` maps a series
+    name to its column, e.g. ``{"low fire": "heat_supplied_low_fire_kw", ...}``.
+    """
+    nightly = nightly_averages(data, settings)
+    complete = nightly.loc[nightly["dropped"].eq("")] if not nightly.empty else nightly
+    series = {}
+    if len(complete):
+        for name, column in heat_series.items():
+            split = balance_point(complete, column)
+            try:
+                fit = fit_1r1c(complete.loc[split.above], column)
+            except ValueError as error:
+                series[name] = SeriesResult(name, column, split, None, None, str(error))
+                continue
+            design = predict_design_load(fit, settings.design_delta_temp_c)
+            series[name] = SeriesResult(name, column, split, fit, design)
+    return HouseAnalysis(settings.house_id, settings, nightly, series)
+
+
+def plot_r_squared_histogram(r_squared: pd.Series, title: str | None = None) -> Figure:
+    """Histogram of the 1R1C fit's R² across houses, in bins of 0.05."""
+    figure, axis = plt.subplots(figsize=(12, 7))
+    bins = np.arange(np.floor(min(r_squared.min(), 0) * 20) / 20, 1.0001, 0.05)
+    axis.hist(r_squared, bins=bins, color=INDOOR_TEMP_COLOR, edgecolor="white")
+    median = float(r_squared.median())
+    axis.axvline(median, color=SETPOINT_COLOR, linestyle="dashed", linewidth=2)
+    axis.text(
+        median,
+        axis.get_ylim()[1] * 0.95,
+        f"median {median:.2f} ",
+        color=SETPOINT_COLOR,
+        fontsize=mpl.rcParams["legend.fontsize"],
+        horizontalalignment="right",
+        verticalalignment="top",
+    )
+    axis.set_xlabel("R² of the 1R1C fit")
+    axis.set_ylabel("Houses")
+    axis.spines["right"].set_visible(False)
+    if title:
+        axis.set_title(title, fontsize=mpl.rcParams["axes.labelsize"])
+    figure.tight_layout()
+    return figure
+
+
+def plot_1r1c_fit(
+    fit: Fit1R1C,
+    design: DesignLoad,
+    title: str | None = None,
+    split: BalancePoint | None = None,
+) -> Figure:
+    """Nightly heat supply against temperature difference, following dev/Figure.py.
 
     Shows the regression line with its prediction band, and marks the design
-    temperature difference with a bar spanning the prediction interval.
+    temperature difference with a bar spanning the prediction interval. With
+    ``split``, nights below the balance point are shown in grey with a dotted
+    line at the threshold; the 1R1C line covers only the nights it was fitted
+    to.
     """
     x, y = fit.delta_temp_c, fit.heat_supply_kw
-    x_min = min(x.min(), design.delta_temp_c) - 0.5
-    x_max = max(x.max(), design.delta_temp_c) + 0.5
-    line_x = np.linspace(x_min, x_max, 100)
+    below_x = below_y = np.array([])
+    if split is not None:
+        below_x = split.delta_temp_c[~split.above].to_numpy()
+        below_y = split.heat_kw[~split.above].to_numpy()
+    line_x = np.linspace(x.min() - 0.5, max(x.max(), design.delta_temp_c) + 0.5, 100)
+    x_min = min(x.min(), design.delta_temp_c, *below_x) - 0.5
+    x_max = line_x[-1]
     lower, upper = fit.prediction_interval_kw(line_x, design.confidence)
 
     figure, axis = plt.subplots(figsize=(12, 8))
+    if len(below_x):
+        axis.scatter(
+            below_x,
+            below_y,
+            s=30,
+            facecolors="none",
+            edgecolors=BELOW_COLOR,
+            zorder=3,
+            label="Below balance point (not fitted)",
+        )
+        axis.axvline(
+            split.threshold_c,
+            color=BELOW_COLOR,
+            linestyle="dotted",
+            linewidth=2,
+            zorder=1,
+            label=f"Balance point ΔT = {split.threshold_c:.1f} °C",
+        )
     axis.scatter(x, y, s=30, color=INDOOR_TEMP_COLOR, zorder=3, label="Nightly average")
     axis.plot(
         line_x,
@@ -297,21 +610,21 @@ def plot_1r1c_fit(fit: Fit1R1C, design: DesignLoad) -> Figure:
     # Design point: a bar spanning the interval, with caps and a drop line.
     design_x = design.delta_temp_c
     design_style = {"color": DESIGN_COLOR, "linewidth": 5, "alpha": 0.75, "zorder": 2}
-    cap = (x.max() - x.min()) * 0.015
+    cap = (x_max - x_min) * 0.015
     axis.plot([design_x, design_x], [design.lower_kw, design.upper_kw], **design_style)
     for level in (design.lower_kw, design.upper_kw):
         axis.plot([design_x - cap, design_x + cap], [level, level], **design_style)
     axis.plot(
         [design_x, design_x],
-        [0, design.lower_kw],
+        [0, max(design.lower_kw, 0)],
         color=DESIGN_COLOR,
         linewidth=3,
         linestyle="dashed",
         zorder=2,
     )
     axis.text(
-        design_x - (x.max() - x.min()) * 0.02,
-        design.lower_kw / 2,
+        design_x - (x_max - x_min) * 0.02,
+        max(design.lower_kw, 0) / 2,
         f"Design ΔT = {design_x:.1f} °C",
         color=DESIGN_COLOR,
         fontsize=mpl.rcParams["axes.labelsize"],
@@ -322,8 +635,10 @@ def plot_1r1c_fit(fit: Fit1R1C, design: DesignLoad) -> Figure:
     axis.set_xlabel("Indoor-outdoor temperature difference, ΔT (°C)")
     axis.set_ylabel("Nightly average heat supply (kW)")
     axis.set_xlim(x_min, x_max)
-    axis.set_ylim(0, max(upper.max(), y.max()) * 1.05)
+    axis.set_ylim(0, max(upper.max(), y.max(), *below_y) * 1.05)
     axis.spines["right"].set_visible(False)
+    if title:
+        axis.set_title(title, fontsize=mpl.rcParams["axes.labelsize"])
     axis.legend(loc="upper left")
     figure.tight_layout(pad=2.0)
     return figure

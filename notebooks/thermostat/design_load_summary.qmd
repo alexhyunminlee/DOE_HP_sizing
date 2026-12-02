@@ -1,0 +1,217 @@
+---
+title: "Heating design load: summary of all houses"
+date: today
+number-sections: true
+format:
+  typst:
+    papersize: us-letter
+    margin:
+      x: 1in
+      y: 1in
+    fontsize: 11pt
+    mainfont: TeX Gyre Termes
+    # Fonts committed to the repo, so the PDF looks the same on every machine.
+    font-paths: ../../fonts
+execute:
+  echo: false
+  warning: false
+  daemon: false
+---
+
+````{python}
+#| output: asis
+
+import os
+import sys
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+# Quarto may run this notebook from its own folder, so locate the repo root
+# before importing project code.
+starts = [Path.cwd()]
+if project_dir := os.environ.get("QUARTO_PROJECT_DIR"):
+    starts.append(Path(project_dir))
+for start in starts:
+    for candidate in [start, *start.parents]:
+        if (candidate / "pyproject.toml").is_file():
+            sys.path.insert(0, str(candidate))
+            break
+    else:
+        continue
+    break
+
+from utils.design_load import analyze_house, design_settings, plot_r_squared_histogram
+from utils.equipment import load_equipment
+from utils.thermostat import HEAT_SERIES, load_house
+from utils.utils import apply_journal_style, markdown_table, thermostat_dir
+
+apply_journal_style()
+
+# The houses rendered in this run (set by `just thermostat-design-load all`),
+# or every house with equipment and thermostat data.
+house_ids = [int(h) for h in os.environ.get("HOUSE_IDS", "").split()]
+if not house_ids:
+    house_ids = [
+        int(h)
+        for h in sorted(load_equipment().house_id.unique())
+        if thermostat_dir(int(h)).is_dir()
+    ]
+
+rows = []
+for house_id in house_ids:
+    house = load_house(house_id)
+    settings = design_settings(house_id)
+    series_to_fit = (
+        dict(HEAT_SERIES) if house.stage_unlogged else {"both": HEAT_SERIES["low fire"]}
+    )
+    analysis = analyze_house(house.data, settings, series_to_fit)
+    low = analysis.series.get("low fire", analysis.series.get("both"))
+    high = analysis.series.get("high fire", low)
+    row = {
+        "house_id": house_id,
+        "method": settings.method,
+        "design_dt": settings.design_delta_temp_c,
+        "fitted": low is not None and low.fit is not None,
+    }
+    if row["fitted"]:
+        row |= {
+            "nights": low.fit.n_days,
+            "balance_point": low.split.threshold_c,
+            "max_dt": low.fitted_delta_range_c[1],
+            "min_dt": low.fitted_delta_range_c[0],
+            "interpolated": low.interpolated,
+            "r2_low": low.fit.r_squared,
+            "r2_high": high.fit.r_squared,
+            "load_low": low.design.btuh,
+            "load_high": high.design.btuh,
+        }
+    rows.append(row)
+results = pd.DataFrame(rows)
+fitted = results.loc[results.fitted]
+n = len(fitted)
+
+print(
+    f"This summary covers the {len(results)} houses in this run of "
+    "`just thermostat-design-load all`. Each house's report follows, in house "
+    "order; the method is described in each report and in the README.\n"
+)
+if n < len(results):
+    unfitted = ", ".join(f"{h:05d}" for h in results.loc[~results.fitted, "house_id"])
+    print(f"The model could not be fitted for houses {unfitted}.\n")
+
+# --- R squared ---------------------------------------------------------------
+print("## Fit quality\n")
+r2 = fitted["r2_low"]
+series_gap = float((fitted["r2_low"] - fitted["r2_high"]).abs().max())
+print(
+    f"Across the {n} fitted houses, the 1R1C fit's R² has a median of "
+    f"{r2.median():.2f} (quartiles {r2.quantile(0.25):.2f} and "
+    f"{r2.quantile(0.75):.2f}). {int((r2 >= 0.8).sum())} houses "
+    f"({(r2 >= 0.8).mean():.0%}) reach 0.8 or more, and {int((r2 < 0.5).sum())} "
+    f"({(r2 < 0.5).mean():.0%}) fall below 0.5. The low-fire and high-fire "
+    f"series give R² values within {series_gap:.4f} of each other in every house, "
+    "so Figure 1 shows the low-fire series.\n"
+)
+plot_r_squared_histogram(r2, f"All {n} houses: R² of the 1R1C fit")
+plt.show()
+print(
+    f"\n**Figure 1.** R² of the 1R1C fit for each of the {n} houses (low-fire "
+    "series), in bins of 0.05. The dashed line is the median.\n"
+)
+weak = fitted.loc[fitted["r2_low"] < 0.5].sort_values("r2_low")
+if not weak.empty:
+    listed = ", ".join(
+        f"{row.house_id:05d} ({row.r2_low:.2f}, {row.nights} nights)"
+        for row in weak.itertuples()
+    )
+    print(f"Houses with R² below 0.5: {listed}.\n")
+
+# --- Interpolation ----------------------------------------------------------
+print("## Design ΔT within the data\n")
+inside = fitted["interpolated"].astype(bool)
+gap = (fitted["design_dt"] - fitted["max_dt"]).where(~inside)
+print(
+    "A house's design load is **interpolated** when its design indoor-outdoor "
+    "temperature difference (ΔT) lies within the range of nightly ΔT it was "
+    "fitted to, and **extrapolated** when it lies beyond the coldest fitted "
+    "night.\n"
+)
+print(
+    f"- **Interpolated:** {int(inside.sum())} of {n} houses "
+    f"({inside.mean():.0%}).\n"
+    f"- **Extrapolated:** {int((~inside).sum())} of {n} houses "
+    f"({(~inside).mean():.0%})"
+    + (
+        f", by a median of {gap.median():.1f}\u00a0°C beyond the coldest fitted night "
+        f"(at most {gap.max():.1f}\u00a0°C)."
+        if (~inside).any()
+        else "."
+    )
+    + "\n"
+)
+if (~inside).any():
+    listed = ", ".join(
+        f"{row.house_id:05d} (+{row.design_dt - row.max_dt:.1f}\u00a0°C)"
+        for row in fitted.loc[~inside].sort_values("house_id").itertuples()
+    )
+    print(f"Extrapolated houses: {listed}.\n")
+
+# --- Per-house table --------------------------------------------------------
+print("## Results by house\n")
+print(
+    "ΔT values are in °C. *Balance pt.* is the balance-point ΔT, *Max ΔT* the "
+    "largest nightly ΔT fitted, and *In data* whether the design ΔT is within "
+    "the fitted nights. Design load is the 1R1C fit at the design ΔT, in BTU/h; "
+    "two values are the low-fire / high-fire series where they differ.\n"
+)
+table = []
+for row in results.itertuples():
+    if not row.fitted:
+        table.append([f"{row.house_id:05d}", *(["—"] * 8)])
+        continue
+    table.append(
+        [
+            f"{row.house_id:05d}",
+            "setback" if row.method == "setback" else "constant",
+            f"{row.nights}",
+            "none" if np.isinf(row.balance_point) else f"{row.balance_point:.1f}",
+            f"{row.design_dt:.1f}",
+            f"{row.max_dt:.1f}",
+            "yes" if row.interpolated else "no",
+            f"{row.r2_low:.2f}",
+            (
+                f"{row.load_low:,.0f}"
+                if abs(row.load_high - row.load_low) < 0.5
+                else f"{row.load_low:,.0f} / {row.load_high:,.0f}"
+            ),
+        ]
+    )
+# Typst can't break a table across pages, so print one table per page.
+rows_per_table = 28
+for part, first in enumerate(range(0, len(table), rows_per_table), start=1):
+    chunk = table[first : first + rows_per_table]
+    print(
+        markdown_table(
+            chunk,
+            [
+                "House",
+                "Method",
+                "Nights",
+                "Balance pt.",
+                "Design ΔT",
+                "Max ΔT",
+                "In data",
+                "R²",
+                "Design load",
+            ],
+            caption=f"Results by house, {chunk[0][0]} to {chunk[-1][0]}.",
+            label=f"tbl-houses-{part}",
+            widths=[2, 3, 2, 3, 3, 2, 2, 2, 4],
+            align="clrrrrcrr",
+        )
+    )
+    print()
+````

@@ -74,6 +74,8 @@ has no smart thermostat.
 - **Indoor temperature.** `indoor_temp_f` is the ecobee's current temperature,
   the value it controls on: the average of the sensors assigned to the current
   comfort setting. `thermostat_temp_f` is the thermostat's own sensor.
+  `utils.thermostat.load_house()` uses `thermostat_temp_f`, so sensor switches
+  between comfort settings don't affect it, but a warm thermostat sensor does.
   - The two can differ by several degrees (houses 13, 45, 61, 67).
   - When the schedule switches comfort settings, the set of sensors averaged
     can change, so `indoor_temp_f` can step up or down while no sensor does.
@@ -146,7 +148,10 @@ There are two kinds of window:
    air, or cold air coming in. Exclude these windows from anything that uses
    indoor temperature.
 
-"From" is the first reading to drop; "To" is the first reading to keep.
+"From" is the first reading to drop; "To" is the first reading to keep. The
+same windows are in `data/metadata/exclusion_windows.csv`, which
+`utils.thermostat.load_house()` uses to set its `exclude_heat` and
+`exclude_indoor` flags.
 
 ### Heating failures
 
@@ -458,6 +463,11 @@ from the regression. The pattern is the same.
   would misalign them with the weather data. The setpoint was recorded in °C
   and is converted to °F.
 - Record covers 8 days only (2024-11-27 to 2024-12-05).
+- **No outdoor temperature in the record.** It comes from the hourly ERA5 file
+  the MATLAB analysis used, converted by a script in `dev/` to
+  `data/utility_bill/house_00023/weather_data.csv` with its location column
+  removed. Both files are in local time (the weather file's UTC offset is
+  −5 h, which is standard time in late November).
 
 ### House 25
 
@@ -796,7 +806,8 @@ house order. Each entry covers:
 - the evidence (numbers, dates);
 - what was done to the data or to `equipment.csv`;
 - any open question, also listed under "Open questions";
-- any time window to exclude, also listed under "Time windows to exclude".
+- any time window to exclude, also listed under "Time windows to exclude" and
+  added to `data/metadata/exclusion_windows.csv`.
 
 This file is tracked in git. Use house, thermostat, and sensor numbers only:
 never room labels, people's names, folder names, or schedule details.

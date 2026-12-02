@@ -114,6 +114,24 @@ just thermostat-design-load 1
 
 This saves `output/house_00001/house_00001_design_load.pdf`.
 
+To build a report for every house at once, give `all` instead of a number. It
+takes about 10 minutes, prints one line per house, and keeps each house's
+Quarto log under `output/logs/`:
+
+```sh
+just thermostat-design-load all
+```
+
+Besides each house's report, this combines the reports rendered in that run
+into one PDF, `output/all_houses_design_load.pdf`, with a bookmark for each
+house. It opens with a summary of those houses
+(`notebooks/thermostat/design_load_summary.qmd`, also saved as
+`output/all_houses_design_load_summary.pdf`): a histogram of the fits' R², the
+share of houses whose design ΔT lies within their fitted nights
+(interpolated) or beyond them (extrapolated), and a results table by house.
+`just thermostat-eda all` works the same way and writes
+`output/all_houses_eda.pdf`, without a summary.
+
 To explore one house's utility bills against thermostat temperatures:
 
 ```sh
@@ -157,6 +175,39 @@ altitude (see `utils/equipment.py`).
 | `house_id`         | Zero-padded five-digit house ID                                                                                                                                        |
 | `elevation_ft`     | Elevation of the house, ft                                                                                                                                             |
 | `elevation_source` | `equipment_specs` (from the equipment spec workbook) or `city_approximate` (the city's approximate elevation, for houses 00003, 00012, 00023, 00063, 00066, and 00074) |
+
+### `data/metadata/exclusion_windows.csv`
+
+Time windows to leave out of analysis, one row per window. It mirrors the
+"Time windows to exclude" tables in `data/anomalies.md`, where the evidence
+for each window is.
+
+| Column          | Meaning                                                                                                                                        |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `house_id`      | Zero-padded five-digit house ID                                                                                                                |
+| `thermostat_id` | Thermostat whose data show the problem                                                                                                         |
+| `start`, `end`  | Local time. `start` is the first reading to drop, `end` the first to keep                                                                      |
+| `kind`          | `heating_failure` (heat was called but little arrived, so heat supplied is overstated) or `indoor_unrepresentative` (indoor reading not valid) |
+
+`utils.thermostat.load_house()` flags these windows in its `exclude_heat` and
+`exclude_indoor` columns.
+
+### `data/metadata/design_load_settings.csv`
+
+One row per house with the design-load settings from that house's MATLAB
+analysis script.
+
+| Column                                          | Meaning                                                                                                                                                        |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `house_id`                                      | Zero-padded five-digit house ID                                                                                                                                |
+| `method`                                        | `setback` (MATLAB `Step3b_Nighttime_Setback.m`, 60 houses) or `constant_setpoint` (`Step3a_Constant_Setpoint.m`, 14 houses, including the metered house 00023) |
+| `window_start`, `window_end`                    | The night window, local time (`HH:MM`). A window that ends earlier in the day than it starts runs past midnight                                                |
+| `design_indoor_temp_f`, `design_outdoor_temp_f` | Design condition the fit is extrapolated to, °F                                                                                                                |
+
+The windows are the ones each script used. Three scripts didn't use their
+window variables as written, so the window they actually used is recorded:
+house 00048 shifts the clock by 12 hours (23:00–08:30), house 00071 takes 8
+hours from 22:00 (22:00–06:00), and house 00023's script sets no setback.
 
 ### `data/thermostat/house_<house_id>/`
 
@@ -301,7 +352,10 @@ heating stage. `data/anomalies.md` lists them.
 One folder per house, same `house_id` as the thermostat folders. Each folder
 holds that house's gas-bill CSV as `data.csv`, with one row per billing
 period, and hourly outdoor weather as `weather_data.csv` (ERA5
-`temperature (degC)`):
+`temperature (degC)`, wind speed, solar radiation, and more, in local time
+with daylight saving). House 00023's folder holds only `weather_data.csv`,
+converted from the weather file of its metered record with the location
+column removed:
 
 | Column                                    | Meaning                                    |
 | ----------------------------------------- | ------------------------------------------ |
@@ -315,17 +369,110 @@ Quarto notebooks (`.qmd`) live under `notebooks/`. Rendering runs the Python in
 each one and writes HTML to `output/` (gitignored). Rendering always
 re-executes the code, so new data show up without editing the notebooks.
 
-| Notebook                               | What it does                                                                                                                                                                                                                                                                                                                                                   |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `notebooks/eda.qmd`                    | Generic summary of every CSV directly inside `data/`: shape, column types, missing values, numeric summary, and histograms.                                                                                                                                                                                                                                    |
-| `notebooks/thermostat/eda.qmd`         | Thermostat exploration for one house. Converts temperatures to °C, computes heat-stage runtime fraction per interval, and plots about four days of heat setpoint vs. indoor temperature to show nighttime setback patterns.                                                                                                                                    |
-| `notebooks/thermostat/design_load.qmd` | Heating design load for one house. Extracts each nighttime setback and recovery period, averages by day, fits a 1R1C model once by non-negative least squares, and extrapolates to design conditions with a 95% prediction interval.                                                                                                                           |
-| `notebooks/bill/eda.qmd`               | Utility-bill exploration for one house. Joins each billing period to the mean thermostat indoor temperature (or 70 °F if `data_thermostat_1.csv` is missing) and ERA5 outdoor `temperature (degC)` from `weather_data.csv`, finds the $\Delta T$ threshold that splits baseload from heating months, and plots monthly average heat supply against $\Delta T$. |
+| Notebook                               | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `notebooks/eda.qmd`                    | Generic summary of every CSV directly inside `data/`: shape, column types, missing values, numeric summary, and histograms.                                                                                                                                                                                                                                                                                                                    |
+| `notebooks/thermostat/eda.qmd`         | Thermostat exploration for one house. Converts temperatures to °C, computes heat-stage runtime fraction per interval, and plots about four days of heat setpoint vs. indoor temperature to show nighttime setback patterns.                                                                                                                                                                                                                    |
+| `notebooks/thermostat/design_load.qmd` | Heating design load for one house. Combines all of the house's thermostats and heating units into one 5-minute series and checks it (equipment, indoor reading, how the data were combined, the two heat-supply series, the coldest four days), extracts one segment per night, fits the 1R1C model to the nightly averages, and extrapolates to the design condition with a 95% prediction interval, for each heat-supply series (see below). |
+| `notebooks/bill/eda.qmd`               | Utility-bill exploration for one house. Joins each billing period to the mean thermostat indoor temperature (or 70 °F if `data_thermostat_1.csv` is missing) and ERA5 outdoor `temperature (degC)` from `weather_data.csv`, finds the $\Delta T$ threshold that splits baseload from heating months, and plots monthly average heat supply against $\Delta T$.                                                                                 |
 
 The thermostat and bill notebooks read the house number from the `HOUSE_ID`
 environment variable (set for you by `just thermostat-eda <id>`,
-`just thermostat-design-load <id>`, and `just bill-eda <id>`) and process every
-CSV in that house's folder, each on its own page.
+`just thermostat-design-load <id>`, and `just bill-eda <id>`). The thermostat
+EDA shows each thermostat CSV on its own page; the design-load notebook
+combines them.
+
+### One series per house
+
+`utils.thermostat.load_house(house_id)` reads every thermostat of a house and
+the equipment each one controls (`equipment.csv`), and returns one 5-minute
+series for the whole house: two heat-supply series, indoor, setpoint, and
+outdoor temperature, ERA5 wind and solar where `weather_data.csv` exists, and
+flags. The rules:
+
+- **Thermostats sharing a unit** (zones on one furnace): the unit's runtime in
+  each interval is the longest of the zones' calls. ecobee logs seconds per
+  interval, not when, so this is a lower bound; the sum of the calls, capped at
+  300 s, is the upper bound. Over house 00050's record they differ by 1.2%
+  (750 h against 759 h of furnace runtime).
+- **Several units:** their heat supplies are summed.
+- **Indoor temperature** is the thermostat's own sensor, `thermostat_temp_f`,
+  not `indoor_temp_f`, which averages the comfort setting's sensors, remote
+  sensors included. With several thermostats it's the mean of their sensors,
+  and so is the setpoint. Houses 00032 and 00070 have no `thermostat_temp_f`
+  and no remote sensors, so they use `indoor_temp_f`. Some thermostat sensors
+  read warm (houses 00061, 00013, 00067); the report shows each one's winter
+  offset from ecobee's average.
+- **Outdoor temperature** is the thermostats' weather feed, or ERA5 from
+  `weather_data.csv` where the thermostat data have none (house 00023).
+- **On-delay:** taken once at the start of each heating cycle. A cycle starts
+  in an interval with runtime if the furnace wasn't heating at its start
+  (`system_mode`) or the previous interval had no runtime. The old notebook
+  subtracted a 35 s start-up from every interval with runtime, which in house
+  00001 put heat supplied 12% lower.
+- **Two heat-supply series:** high-fire time is the thermostat's stage 2 time
+  where it controls staging, plus `high_fire_start_secs` at each cycle start.
+  Where the furnace picks its own stage or modulates, the firing rate isn't
+  logged, so heat is reported twice: `heat_supplied_low_fire_kw` counts that
+  runtime at low fire and `heat_supplied_high_fire_kw` at high fire. For every
+  other unit the two are the same. The analysis is run on both.
+- **Output** is each stage's rated output adjusted for elevation.
+- **House 00023** (electric resistance) is a metered record: heat supplied is
+  the measured power in both series, with no on-delay or staging.
+- **Missing data:** a value is blank in any interval where a thermostat it
+  depends on has no reading. The repeated hour at the November fall-back is
+  dropped, because its two sets of readings are interleaved in the files.
+
+The module docstring in `utils/thermostat.py` has the details, and `COLUMNS`
+there defines every column.
+
+### Design load
+
+`utils/design_load.py` follows the MATLAB analysis scripts
+(`Step3b_Nighttime_Setback.m`, `Step3a_Constant_Setpoint.m`), with each
+house's night window and design temperatures from
+`data/metadata/design_load_settings.csv`:
+
+- **Nights.** Intervals missing heat, indoor, or outdoor temperature, or inside
+  an exclusion window, are left out. Then one segment is cut per night:
+  - **Setback houses:** from the first interval at or after the window start
+    with the heater off, to the first interval after the window end. Nights
+    under 60 intervals (5 h) are dropped.
+  - **Constant-setpoint houses:** from the interval before the first heating
+    cycle in the window starts to the interval in which the last one starts,
+    so whole cycles are covered. Nights under 36 intervals (3 h) are dropped.
+- **One point per night.** Each segment is averaged as one point. Most MATLAB
+  setback scripts averaged by calendar date instead, which mixed one night's
+  evening with the previous night's morning.
+- **Balance point.** Instead of MATLAB's runtime cutoff (mean runtime fraction
+  above 0.05), the nights are split at the indoor-outdoor temperature
+  difference that minimizes the overall RMSE of a two-part model: a constant
+  below and a straight line above, the same rule as the utility-bill notebook
+  (`utils.bill.find_optimal_threshold`). Only nights above it, where heat
+  supply rises with ΔT, are fitted. At least 3 nights are kept above. The
+  split is found separately for each heat series. Across the houses it falls
+  at a ΔT of 2–18 °C (median 9 °C), and compared with the 5% runtime cutoff
+  it keeps more nights (median 144 against 121) and changes the design load
+  by a median of 1.3%; the mild houses with little nighttime heating change
+  most (houses 00003, 00013, 00025: 12–29%).
+- **Fit.** Heat supply = UA × ΔT − internal gains, by least squares with both
+  coefficients non-negative (MATLAB `lsqlin` with zero lower bounds), on the
+  nights above the balance point. There is no outlier removal.
+- **Design load.** The fit at the design ΔT, with a 95% prediction interval
+  (`t(0.975, n − 2) × sqrt(MSE × (1 + 1/n + (ΔT − mean)² / Sxx))`).
+- **Both series.** The fit is run on the low-fire and the high-fire heat
+  series.
+
+Checked against MATLAB: given the nights MATLAB fitted (its exported nightly
+data, after its outlier removal), this code reproduces MATLAB's design-load
+bounds and R² to within 3e-9 for the 66 houses whose scripts used its standard
+settings (2σ iterative outlier rule, 95% interval). Results from the 5-minute data differ from the MATLAB
+numbers, because the inputs changed (equipment specs and altitude derate,
+on-delay once per cycle, the thermostat's own sensor, two heat series,
+exclusion windows) and because of the per-night grouping, the balance-point
+split, and no outlier removal. A few MATLAB scripts also used house-specific variants (a 99%
+interval, a 3σ or single-pass outlier rule, or a custom night segment such as
+house 00014's multi-cycle extension); those aren't carried over.
 
 ## For contributors
 
@@ -352,19 +499,19 @@ something, run it again to confirm the tree is clean.
 
 ### Layout
 
-| Path                      | Purpose                                                           |
-| ------------------------- | ----------------------------------------------------------------- |
-| `data/metadata/`          | Homeowner survey responses and elevation (one row per house).     |
-| `data/equipment/`         | Heating equipment specs per house and thermostat.                 |
-| `data/thermostat/`        | Per-house thermostat CSVs, one folder per `house_id`.             |
-| `data/utility_bill/`      | Per-house gas-bill CSVs, one folder per `house_id`.               |
-| `context/`                | Research notes with sources: equipment specs, altitude rules.     |
-| `utils/`                  | Python helpers for the notebooks (loading data, altitude derate). |
-| `notebooks/`              | Quarto notebooks.                                                 |
-| `output/`                 | Built reports. Not committed.                                     |
-| `Justfile`                | The `just` commands listed above.                                 |
-| `fonts/`                  | TeX Gyre Termes, the font used in every PDF and figure.           |
-| `pyproject.toml`          | Python version and dependencies, including Quarto.                |
-| `uv.lock`                 | Exact dependency versions. Commit changes to it.                  |
-| `_quarto.yml`             | Quarto project settings.                                          |
-| `.pre-commit-config.yaml` | Formatting and lint hooks run by `just check` and on commit.      |
+| Path                      | Purpose                                                                                              |
+| ------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `data/metadata/`          | Homeowner survey responses, elevation, and exclusion windows.                                        |
+| `data/equipment/`         | Heating equipment specs per house and thermostat.                                                    |
+| `data/thermostat/`        | Per-house thermostat CSVs, one folder per `house_id`.                                                |
+| `data/utility_bill/`      | Per-house gas-bill CSVs, one folder per `house_id`.                                                  |
+| `context/`                | Research notes with sources: equipment specs, altitude rules.                                        |
+| `utils/`                  | Python helpers for the notebooks (loading and combining data, altitude derate, merging report PDFs). |
+| `notebooks/`              | Quarto notebooks.                                                                                    |
+| `output/`                 | Built reports. Not committed.                                                                        |
+| `Justfile`                | The `just` commands listed above.                                                                    |
+| `fonts/`                  | TeX Gyre Termes, the font used in every PDF and figure.                                              |
+| `pyproject.toml`          | Python version and dependencies, including Quarto.                                                   |
+| `uv.lock`                 | Exact dependency versions. Commit changes to it.                                                     |
+| `_quarto.yml`             | Quarto project settings.                                                                             |
+| `.pre-commit-config.yaml` | Formatting and lint hooks run by `just check` and on commit.                                         |

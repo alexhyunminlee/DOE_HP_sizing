@@ -103,7 +103,12 @@ for index, path in enumerate(files):
     elif window is None:
         window = data.loc[data.index < data.index[0] + window_length]
 
+    thermostat_number = path.stem.rsplit("_", 1)[-1]
     figure, axis = plt.subplots(figsize=(12, 6))
+    axis.set_title(
+        f"House {int(house_id):05d}, thermostat {thermostat_number}",
+        fontsize=22,
+    )
     axis.plot(
         window.index,
         window["heat_setpoint_c"],
@@ -132,7 +137,6 @@ for index, path in enumerate(files):
     )
     figure.tight_layout()
     plt.show()
-    thermostat_number = path.stem.rsplit("_", 1)[-1]
     print(
         f"\n**Figure {index + 1}.** House {int(house_id):05d} thermostat "
         f"{thermostat_number} indoor temperature vs heating setpoint"

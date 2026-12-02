@@ -1,0 +1,8 @@
+house_id,thermostat_id,start,end,kind
+00001,1,2024-12-02 01:30,2024-12-02 11:15,heating_failure
+00031,1,2025-02-19 14:00,2025-02-20 12:00,heating_failure
+00068,1,2025-03-23 13:00,2025-03-24 10:15,heating_failure
+00069,1,2023-12-18 11:45,2023-12-18 15:30,heating_failure
+00004,1,2024-12-09 11:30,2024-12-09 15:30,indoor_unrepresentative
+00004,1,2025-02-13 08:00,2025-02-13 10:30,indoor_unrepresentative
+00071,1,2024-01-08 08:00,2024-01-08 10:00,indoor_unrepresentative

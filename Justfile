@@ -27,11 +27,11 @@ render-one file: setup
 preview: setup
     uv run --locked quarto preview
 
-# Render one house's thermostat report to output/house_#####/. Usage: just thermostat-eda 52
+# Render a house's thermostat report to output/house_#####/. Usage: just thermostat-eda 52, or just thermostat-eda all
 thermostat-eda house_id: setup
     @just _render-house {{ house_id }} eda
 
-# Estimate one house's heating design load to output/house_#####/. Usage: just thermostat-design-load 52
+# Estimate a house's heating design load to output/house_#####/. Usage: just thermostat-design-load 52, or just thermostat-design-load all
 thermostat-design-load house_id: setup
     @just _render-house {{ house_id }} design_load
 
@@ -39,17 +39,76 @@ thermostat-design-load house_id: setup
 bill-eda house_id: setup
     @just _render-bill {{ house_id }} eda
 
-# Render notebooks/thermostat/<notebook>.qmd for one house to output/house_#####/house_#####_<notebook>.pdf
+# Render notebooks/thermostat/<notebook>.qmd per house; "all" renders every house, plus <notebook>_summary.qmd if it exists, and combines them into output/all_houses_<notebook>.pdf
 _render-house house_id notebook:
     #!/usr/bin/env bash
     set -euo pipefail
-    house="house_$(printf '%05d' {{ house_id }})"
-    mkdir -p "output/$house"
-    HOUSE_ID={{ house_id }} uv run --locked quarto render notebooks/thermostat/{{ notebook }}.qmd --to typst --no-clean
-    mv notebooks/thermostat/{{ notebook }}.pdf "output/$house/${house}_{{ notebook }}.pdf"
-    rm -rf output/notebooks/thermostat
+    report_path() {
+        local house
+        house="house_$(printf '%05d' "$1")"
+        echo "output/$house/${house}_{{ notebook }}.pdf"
+    }
+    # Explicit returns: errexit is off inside a function called from an `if`.
+    render() {
+        local report
+        report=$(report_path "$1")
+        mkdir -p "$(dirname "$report")"
+        HOUSE_ID=$1 uv run --locked quarto render notebooks/thermostat/{{ notebook }}.qmd --to typst --no-clean -M "subtitle:House $(printf '%05d' "$1")" || return 1
+        mv notebooks/thermostat/{{ notebook }}.pdf "$report" || return 1
+        rm -rf output/notebooks/thermostat
+    }
+    if [ "{{ house_id }}" != "all" ]; then
+        render "{{ house_id }}"
+        echo ""
+        echo "Done. The report is at: $(report_path "{{ house_id }}")"
+        exit 0
+    fi
+    mkdir -p output/logs
+    failed=()
+    reports=()
+    total=0
+    for dir in data/thermostat/house_*/; do
+        name=$(basename "$dir")
+        id=$((10#${name#house_}))
+        total=$((total + 1))
+        log="output/logs/${name}_{{ notebook }}.log"
+        if render "$id" > "$log" 2>&1; then
+            echo "$name: done"
+            reports+=("$(report_path "$id")")
+        else
+            echo "$name: FAILED (see $log)"
+            failed+=("$name")
+            rm -rf output/notebooks/thermostat
+        fi
+    done
     echo ""
-    echo "Done. The report is at: output/$house/${house}_{{ notebook }}.pdf"
+    echo "Rendered $((total - ${#failed[@]})) of $total houses to output/house_#####/."
+    # A summary of the houses rendered in this run goes first in the combined PDF.
+    summary=notebooks/thermostat/{{ notebook }}_summary.qmd
+    if [ -f "$summary" ] && [ ${#reports[@]} -gt 0 ]; then
+        ids=()
+        for report in "${reports[@]}"; do
+            name=$(basename "$(dirname "$report")")
+            ids+=("$((10#${name#house_}))")
+        done
+        log="output/logs/summary_{{ notebook }}.log"
+        if HOUSE_IDS="${ids[*]}" uv run --locked quarto render "$summary" --to typst --no-clean > "$log" 2>&1 \
+            && mv notebooks/thermostat/{{ notebook }}_summary.pdf "output/all_houses_{{ notebook }}_summary.pdf"; then
+            echo "Summary: done"
+            reports=("output/all_houses_{{ notebook }}_summary.pdf" "${reports[@]}")
+        else
+            echo "Summary: FAILED (see $log)"
+            failed+=("summary")
+        fi
+        rm -rf output/notebooks/thermostat
+    fi
+    if [ ${#reports[@]} -gt 0 ]; then
+        uv run --locked python -m utils.merge_reports "output/all_houses_{{ notebook }}.pdf" "${reports[@]}"
+    fi
+    if [ ${#failed[@]} -gt 0 ]; then
+        echo "Failed: ${failed[*]}"
+        exit 1
+    fi
 
 # Render notebooks/bill/<notebook>.qmd for one house to output/house_#####/house_#####_bill_<notebook>.pdf
 _render-bill house_id notebook:
@@ -57,7 +116,7 @@ _render-bill house_id notebook:
     set -euo pipefail
     house="house_$(printf '%05d' {{ house_id }})"
     mkdir -p "output/$house"
-    HOUSE_ID={{ house_id }} uv run --locked quarto render notebooks/bill/{{ notebook }}.qmd --to typst --no-clean
+    HOUSE_ID={{ house_id }} uv run --locked quarto render notebooks/bill/{{ notebook }}.qmd --to typst --no-clean -M "subtitle:House $(printf '%05d' {{ house_id }})"
     mv notebooks/bill/{{ notebook }}.pdf "output/$house/${house}_bill_{{ notebook }}.pdf"
     rm -rf output/notebooks/bill
     echo ""

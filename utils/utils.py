@@ -168,6 +168,38 @@ def load_weather(house_id: int) -> pd.Series:
     return series.dropna().sort_index()
 
 
+WEATHER_COLUMNS = {
+    "temperature (degC)": "outdoor_temp_era5_c",
+    "wind_speed (m/s)": "wind_speed_ms",
+    "surface_solar_radiation (W/m^2)": "solar_radiation_w_m2",
+}
+
+
+def load_hourly_weather(house_id: int) -> pd.DataFrame | None:
+    """Hourly ERA5 weather from ``weather_data.csv``, or None if there is none.
+
+    Timestamps are local clock time with daylight saving, like the thermostat
+    files: the November fall-back hour appears twice. Both copies of that hour
+    are dropped, since they can't be matched to the thermostat readings.
+    """
+    path = weather_data_path(house_id)
+    if not path.is_file():
+        return None
+    weather = pd.read_csv(path)
+    index = pd.DatetimeIndex(
+        pd.to_datetime(weather.iloc[:, 0], format="mixed"), name="timestamp"
+    )
+    frame = pd.DataFrame(
+        {
+            name: pd.to_numeric(weather[column], errors="coerce").to_numpy()
+            for column, name in WEATHER_COLUMNS.items()
+            if column in weather.columns
+        },
+        index=index,
+    )
+    return frame.loc[~frame.index.duplicated(keep=False)].sort_index()
+
+
 def load_utility_bill(path: Path) -> pd.DataFrame:
     """One utility-bill CSV, with billing dates parsed."""
     bill = pd.read_csv(path, parse_dates=["start_date", "end_date"])
@@ -208,15 +240,29 @@ def markdown_table(
     header: list[str],
     caption: str | None = None,
     label: str | None = None,
+    widths: list[int] | None = None,
+    align: str | None = None,
 ) -> str:
     """Pipe-delimited table for printing into a Quarto document.
 
     Typst output drops the caption unless the table also has a unique label,
     e.g. "tbl-fit-1".
+
+    - ``widths``: relative column widths, e.g. ``[1, 4, 2]``. Without them,
+      a table with long rows gets equal-width columns.
+    - ``align``: one letter per column, ``l``, ``c``, or ``r``, e.g. ``"lcr"``.
     """
+    widths = widths or [1] * len(header)
+    align = align or "d" * len(header)
+    separators = []
+    for width, side in zip(widths, align, strict=True):
+        dashes = "-" * (3 * width)
+        separators.append(
+            {"l": f":{dashes}", "r": f"{dashes}:", "c": f":{dashes}:"}.get(side, dashes)
+        )
     lines = [
         "| " + " | ".join(header) + " |",
-        "| " + " | ".join("---" for _ in header) + " |",
+        "| " + " | ".join(separators) + " |",
     ]
     lines.extend("| " + " | ".join(row) + " |" for row in rows)
     if caption:

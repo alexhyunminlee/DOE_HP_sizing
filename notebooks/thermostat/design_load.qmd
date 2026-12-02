@@ -19,16 +19,16 @@ execute:
   daemon: false
 ---
 
-This notebook estimates the heating design load for each thermostat CSV file in this house's directory.
-
 ````{python}
 #| output: asis
 
+import math
 import os
 import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import numpy as np
 
 # Quarto may run this notebook from its own folder, so locate the repo root
 # before importing project code.
@@ -44,21 +44,25 @@ for start in starts:
         continue
     break
 
-from utils.design_load import (
-    fit_1r1c,
-    load_design_load_data,
-    nighttime_daily_averages,
-    plot_1r1c_fit,
-    predict_design_load,
+from utils.thermostat import (
+    COLUMNS,
+    HEAT_LABELS,
+    HEAT_SERIES,
+    INTERVALS_PER_DAY,
+    STAGING_LABELS,
+    TIMESTEP,
+    UNLOGGED_STAGING,
+    coldest_window,
+    daily_means,
+    describe_combination,
+    exclusion_windows,
+    heat_series_rule,
+    load_house,
+    plot_daily,
+    plot_window,
 )
-from utils.utils import (
-    BTUH_TO_KW,
-    apply_journal_style,
-    fahrenheit_to_celsius,
-    markdown_table,
-    thermostat_csv_files,
-    thermostat_dir,
-)
+from utils.design_load import analyze_house, design_settings, plot_1r1c_fit
+from utils.utils import apply_journal_style, markdown_table
 
 apply_journal_style()
 
@@ -68,89 +72,595 @@ if not house_id.isdigit():
     raise SystemExit(message)
 house_id = int(house_id)
 
-files = thermostat_csv_files(house_id)
-if not files:
-    message = f"No CSV files in {thermostat_dir(house_id)}"
-    raise SystemExit(message)
+try:
+    house = load_house(house_id)
+    settings = design_settings(house_id)
+except (ValueError, FileNotFoundError) as error:
+    raise SystemExit(str(error)) from error
+data = house.data
+units = house.units
+label = f"House {house_id:05d}"
+series_to_fit = (
+    dict(HEAT_SERIES) if house.stage_unlogged else {"both": HEAT_SERIES["low fire"]}
+)
+analysis = analyze_house(data, settings, series_to_fit)
+nightly = analysis.nightly
+hours_per_interval = TIMESTEP.total_seconds() / 3600
+# A thermostat sensor this far from ecobee's sensor average in winter is noted.
+large_offset_f = 2.0
 
-# Equipment and location specific inputs.
-timestep_secs = 5 * 60  # ecobee records every 5 minutes
-heater_startup_secs = 35
-q_max_btuh = 80_000  # Rated capacity of heat stage 1
-design_outdoor_temp_f = 18  # Use the latest Manual J lookup table
-design_indoor_temp_f = 70
-design_delta_temp_c = fahrenheit_to_celsius(
-    design_indoor_temp_f
-) - fahrenheit_to_celsius(design_outdoor_temp_f)
 
-for index, path in enumerate(files):
-    if index:
-        print("\n```{=typst}\n#pagebreak()\n```\n")
-    print("## 1R1C model fit and design load predictions\n")
+def btuh(values: list[float]) -> str:
+    return " / ".join(f"{value:,.0f}" for value in values)
 
-    try:
-        data = load_design_load_data(
-            path, timestep_secs, q_max_btuh, heater_startup_secs
+
+def numbers(values) -> str:
+    return ", ".join(str(value) for value in values)
+
+
+def caption(text: str) -> str:
+    """Table caption that names the house."""
+    return f"{label}. {text}"
+
+
+print(
+    f"This report estimates the heating design load of **house {house_id:05d}**. "
+    "It combines the house's thermostats and heating equipment into one 5-minute "
+    "series of heat supplied, indoor temperature, and weather (Sections 1–5), "
+    "averages that series over each night (Section 6), and fits a 1R1C model to "
+    "the nightly averages, extrapolated to the design condition with a 95% "
+    "prediction interval (Section 7). The method follows the MATLAB analysis "
+    "scripts.\n"
+)
+
+# --- Equipment -------------------------------------------------------------
+print("## Heating equipment\n")
+
+
+def unit_column(unit) -> list[str]:
+    """One unit's entries, in the order of the row labels below."""
+    thermostats = numbers(unit.thermostats)
+    if unit.staging == "measured":
+        return ["Electric resistance", STAGING_LABELS[unit.staging], "—", "—", "—"] + [
+            thermostats
+        ]
+    rated = [unit.stage_1_output_btuh]
+    adjusted = [unit.stage_1_adjusted_output_btuh]
+    if unit.staging != "single":
+        rated.append(unit.stage_2_output_btuh)
+        adjusted.append(unit.stage_2_adjusted_output_btuh)
+    return [
+        f"{unit.manufacturer} {unit.model_number}",
+        STAGING_LABELS[unit.staging],
+        btuh(rated),
+        btuh(adjusted),
+        f"{unit.on_delay_secs:.0f}",
+        thermostats,
+    ]
+
+
+labels = [
+    "Model",
+    "Staging",
+    "Rated output (BTU/h)",
+    "Output at elevation (BTU/h)",
+    "On-delay (s)",
+    "Thermostats",
+]
+columns = [unit_column(unit) for unit in units.itertuples()]
+print(
+    markdown_table(
+        [[label, *(column[i] for column in columns)] for i, label in enumerate(labels)],
+        ["", *(f"Unit {unit.equipment_id}" for unit in units.itertuples())],
+        caption=caption(
+            "Heating units and the thermostats that control them, from "
+            "`data/equipment/equipment.csv`. Two-stage and modulating units list "
+            "low / high fire."
+        ),
+        label="tbl-equipment",
+        widths=[4, *([4] * len(columns))],
+        align="l" * (len(columns) + 1),
+    )
+)
+print()
+
+# --- Thermostats and indoor temperature ------------------------------------
+print("## Thermostats and indoor temperature\n")
+thermostats = house.thermostats
+if house.metered:
+    print(
+        f"The heat of house {house_id:05d} is a metered record, not an ecobee "
+        "export. It has a "
+        "single indoor temperature, which is used as is.\n"
+    )
+else:
+    several = len(thermostats) > 1
+    print(
+        "Indoor temperature is "
+        + ("each thermostat's" if several else "the thermostat's")
+        + " own sensor, `thermostat_temp_f`. ecobee's `indoor_temp_f` isn't used: "
+        "it is the average over whichever sensors the active comfort setting "
+        "includes, remote sensors among them, so what it averages changes with "
+        "the schedule."
+        + (
+            f" With {len(thermostats)} thermostats, indoor temperature is the mean "
+            "of their own sensors."
+            if several
+            else ""
         )
-        daily = nighttime_daily_averages(data)
-        fit = fit_1r1c(daily)
-    except ValueError as error:
-        print(f"{error}\n")
-        continue
-    design = predict_design_load(fit, design_delta_temp_c)
-
+        + "\n"
+    )
+    rows = []
+    for row in thermostats.itertuples():
+        offset = (
+            "—" if math.isnan(row.winter_offset_f) else f"{row.winter_offset_f:+.1f}"
+        )
+        rows.append(
+            [
+                str(row.thermostat_id),
+                str(row.equipment_id),
+                f"`{row.indoor_column}`",
+                "yes" if row.remote_sensors else "no",
+                offset,
+            ]
+        )
     print(
         markdown_table(
+            rows,
             [
-                ["Design load", f"{design.btuh:,.0f}", f"{design.kw:.1f}"],
-                [
-                    f"{design.confidence:.0%} prediction interval",
-                    f"{design.lower_btuh:,.0f} to {design.upper_btuh:,.0f}",
-                    f"{design.lower_kw:.1f} to {design.upper_kw:.1f}",
-                ],
-                [
-                    "Internal heat gain",
-                    f"{fit.internal_gain_btuh:,.0f}",
-                    f"{fit.internal_gain_kw:.1f}",
-                ],
-                [
-                    "R value",
-                    f"{fit.r_value_k_per_kw * BTUH_TO_KW * 1000:.3f} K per kBTU/h",
-                    f"{fit.r_value_k_per_kw:.2f} K/kW",
-                ],
+                "Thermostat",
+                "Unit",
+                "Indoor reading used",
+                "Remote sensors",
+                "Own sensor minus ecobee average, Dec–Feb (°F)",
             ],
-            ["Prediction", "BTU/h", "kW"],
-            caption=(
-                "Design load predicted by the 1R1C model at a "
-                f"{design_delta_temp_c:.1f} °C indoor-outdoor temperature difference."
+            caption=caption(
+                "Indoor reading used for each thermostat, and how far its own "
+                "sensor reads from ecobee's sensor average in winter."
             ),
-            label=f"tbl-prediction-{index + 1}",
+            label="tbl-thermostats",
+            widths=[2, 1, 4, 3, 5],
+            align="cclcc",
         )
     )
     print()
+    for row in thermostats.itertuples():
+        if row.indoor_column == "indoor_temp_f":
+            print(
+                f"- The file of thermostat {row.thermostat_id} has no "
+                "`thermostat_temp_f`, so `indoor_temp_f` is used. With no remote "
+                "sensors, it is the thermostat's own reading.\n"
+            )
+        elif abs(row.winter_offset_f) >= large_offset_f:
+            side = "above" if row.winter_offset_f > 0 else "below"
+            print(
+                f"- The own sensor of thermostat {row.thermostat_id} reads "
+                f"{abs(row.winter_offset_f):.1f} °F {side} ecobee's sensor average in "
+                "winter, so indoor temperature here is that much "
+                f"{'higher' if row.winter_offset_f > 0 else 'lower'} than with "
+                "`indoor_temp_f`. See this house's entry in `data/anomalies.md`.\n"
+            )
+
+# --- Combination ------------------------------------------------------------
+print("## How the data are combined\n")
+for line in describe_combination(house):
+    print(f"- {line}")
+print()
+
+shared = units.loc[units.thermostats.map(len).gt(1) & units.staging.ne("measured")]
+if not shared.empty:
+    rows = []
+    for unit in shared.itertuples():
+        series = house.unit_series[unit.equipment_id]
+        heating = series["runtime_secs"].gt(0)
+        overlap = series["zones_calling"].ge(2) & heating
+        rows.append(
+            [
+                str(unit.equipment_id),
+                numbers(unit.thermostats),
+                f"{series['runtime_secs'].sum() / 3600:,.0f}",
+                f"{series['runtime_upper_secs'].sum() / 3600:,.0f}",
+                f"{overlap.sum() / heating.sum():.0%}",
+            ]
+        )
     print(
         markdown_table(
+            rows,
             [
-                ["Nights (samples)", f"{fit.n_days}"],
-                ["R squared", f"{fit.r_squared:.3f}"],
-                ["F statistic vs. no model", f"{fit.f_value:,.1f}"],
-                ["F critical (alpha = 0.05)", f"{fit.f_critical:.2f}"],
-                ["Model significant", "Yes" if fit.is_significant else "No"],
+                "Unit",
+                "Thermostats",
+                "Runtime, longest call (h)",
+                "Runtime, upper bound (h)",
+                "Heating intervals with 2+ calls",
             ],
-            ["Fit evaluation", "Value"],
-            caption="Goodness of fit of the 1R1C model to the nightly averages.",
-            label=f"tbl-fit-{index + 1}",
+            caption=caption(
+                "Runtime of each shared unit over the whole record. The longest "
+                "call is used; the upper bound assumes the calls never overlap."
+            ),
+            label="tbl-shared",
+            widths=[1, 2, 3, 3, 3],
+            align="ccrrr",
         )
     )
     print()
 
-    plot_1r1c_fit(fit, design)
+windows = exclusion_windows(house_id)
+if not windows.empty:
+    print("Exclusion windows from `data/metadata/exclusion_windows.csv` are flagged:\n")
+    for window in windows.itertuples():
+        print(
+            f"- {window.kind.replace('_', ' ')}, thermostat {window.thermostat_id}: "
+            f"{window.start:%Y-%m-%d %H:%M} to {window.end:%Y-%m-%d %H:%M}"
+        )
+    print()
+
+# --- Two heat-supply series -------------------------------------------------
+print("## Two heat-supply series\n")
+print(
+    "Every report carries two heat-supply series, and the analysis is run on "
+    "each:\n\n"
+    "- **Low-fire series** (`heat_supplied_low_fire_kw`): runtime whose stage "
+    "the thermostat doesn't log is counted at the furnace's low-fire output.\n"
+    "- **High-fire series** (`heat_supplied_high_fire_kw`): the same runtime is "
+    "counted at high-fire output.\n\n"
+    "Where the stage is known (single-stage units, two-stage units staged by the "
+    "thermostat, and metered heat), both series count the same heat.\n"
+)
+unlogged = units.loc[units.staging.isin(UNLOGGED_STAGING)]
+if unlogged.empty:
+    print(
+        f"**In house {house_id:05d} every unit's stage is known, so the two "
+        "series are "
+        "identical.**\n"
+    )
+else:
+    ids = [str(i) for i in unlogged.equipment_id]
+    which = (
+        f"unit {ids[0]} picks its"
+        if len(ids) == 1
+        else f"units {', '.join(ids[:-1])} and {ids[-1]} pick their"
+    )
+    print(
+        f"**In house {house_id:05d}, {which} own firing rate, "
+        "which the thermostat doesn't log, so the two series differ. The heat "
+        "actually supplied lies between them.**\n"
+    )
+rows = [
+    [f"Unit {unit.equipment_id}", *heat_series_rule(unit)]
+    for _, unit in units.iterrows()
+]
+print(
+    markdown_table(
+        rows,
+        ["", "Low-fire series", "High-fire series"],
+        caption=caption(
+            "How each unit's runtime is converted to heat in the two series."
+        ),
+        label="tbl-series-rules",
+        widths=[1, 4, 4],
+        align="lll",
+    )
+)
+print()
+energy = {
+    name: data[column].sum() * hours_per_interval / 1000
+    for name, column in HEAT_SERIES.items()
+}
+means = {name: data[column].mean() for name, column in HEAT_SERIES.items()}
+difference = energy["high fire"] / energy["low fire"] - 1 if energy["low fire"] else 0
+print(
+    markdown_table(
+        [
+            [
+                HEAT_LABELS[name],
+                f"{energy[name]:,.2f}",
+                f"{means[name]:.2f}",
+            ]
+            for name in HEAT_SERIES
+        ],
+        ["", "Heat over the record (MWh)", "Mean (kW)"],
+        caption=caption(
+            "Heat supplied over the whole record by each series. "
+            + (
+                f"The high-fire series is {difference:.0%} above the low-fire series."
+                if house.stage_unlogged
+                else "The two series are identical in this house."
+            )
+        ),
+        label="tbl-series-totals",
+        align="lrr",
+    )
+)
+print()
+
+# --- Combined series --------------------------------------------------------
+print("```{=typst}\n#pagebreak()\n```\n")
+print("## Combined 5-minute series\n")
+needed = [*HEAT_SERIES.values(), "indoor_temp_c", "outdoor_temp_c"]
+complete = data[needed].notna().all(axis=1)
+print(
+    f"The series has {len(data):,} intervals from {data.index[0]:%Y-%m-%d} to "
+    f"{data.index[-1]:%Y-%m-%d} ({len(data) / INTERVALS_PER_DAY:,.0f} days). Heat "
+    f"supplied, indoor, and outdoor temperature are all present in "
+    f"{complete.mean():.0%} of them. Timestamps are local time, as in the "
+    "thermostat files.\n"
+)
+print(
+    markdown_table(
+        [[f"`{name}`", unit, meaning] for name, (unit, meaning) in COLUMNS.items()],
+        ["Column", "Unit", "Meaning"],
+        caption=caption(
+            "Columns of the combined series (`load_house(house_id).data`)."
+        ),
+        label="tbl-columns",
+        widths=[3, 1, 7],
+        align="lcl",
+    )
+)
+print()
+
+rows = []
+for name in COLUMNS:
+    values = data[name]
+    present = values.notna().mean()
+    if name in ("heating_enabled", "exclude_heat", "exclude_indoor"):
+        yes = int(values.dropna().astype(bool).sum())
+        rows.append([f"`{name}`", f"{present:.0%}", f"{yes:,} yes", "", ""])
+    elif values.notna().any():
+        rows.append(
+            [
+                f"`{name}`",
+                f"{present:.0%}",
+                f"{values.mean():.2f}",
+                f"{values.min():.2f}",
+                f"{values.max():.2f}",
+            ]
+        )
+    else:
+        rows.append([f"`{name}`", "0%", "", "", ""])
+print(
+    markdown_table(
+        rows,
+        ["Column", "Intervals with data", "Mean", "Min", "Max"],
+        caption=caption("Summary of each column over the whole record."),
+        label="tbl-summary",
+        align="lrrrr",
+    )
+)
+print()
+
+series_text = (
+    "the low-fire and high-fire heat-supply series"
+    if house.stage_unlogged
+    else "heat supplied (the two series are identical)"
+)
+start, end, is_coldest = coldest_window(data)
+plot_window(
+    data,
+    start,
+    end,
+    nightly,
+    f"{label}: {'coldest' if is_coldest else 'first'} four days",
+)
+plt.show()
+which = (
+    "the coldest four days with nearly complete data"
+    if is_coldest
+    else "the first four days (no stretch has complete heat, indoor, and outdoor data)"
+)
+print(
+    f"\n**Figure 1.** House {house_id:05d}, {start:%Y-%m-%d} to "
+    f"{end - TIMESTEP:%Y-%m-%d}: {which}. Top: {series_text}. Bottom: indoor "
+    "temperature, heating setpoint, and outdoor temperature. Grey spans are the "
+    "extracted night segments (Section 6); hatched spans are nights too short "
+    "to use.\n"
+)
+
+daily = daily_means(data)
+if len(daily) >= 2:
+    plot_daily(daily, f"{label}: daily averages")
     plt.show()
     print(
-        f"\n**Figure {index + 1}.** Nightly average heat supply against the "
-        "indoor-outdoor temperature difference, with the 1R1C regression line and "
-        f"its {design.confidence:.0%} prediction band. The orange bar spans the "
-        f"prediction interval at the design temperature difference "
-        f"({design_delta_temp_c:.1f} °C).\n"
+        f"\n**Figure 2.** House {house_id:05d}: daily mean of {series_text} against "
+        "the daily mean "
+        f"indoor-outdoor temperature difference, for the {len(daily)} days with at "
+        "least 90% of intervals complete. A check on the combined series before "
+        "the nighttime analysis.\n"
     )
+
+# --- Night extraction --------------------------------------------------------
+print("```{=typst}\n#pagebreak()\n```\n")
+print("## Nights used for the fit\n")
+window = f"{settings.window_start}–{settings.window_end}"
+hours = settings.min_intervals * 5 / 60
+if settings.method == "setback":
+    print(
+        f"House {house_id:05d} has a nighttime setback, so it uses the setback "
+        "method "
+        f"(MATLAB `Step3b_Nighttime_Setback.m`) with its night window, {window}. "
+        f"Each night starts at the first interval at or after {settings.window_start} "
+        f"in which the heater is off, and runs to the first interval after "
+        f"{settings.window_end}. Nights shorter than {settings.min_intervals} "
+        f"intervals ({hours:.0f} h) are dropped.\n"
+    )
+else:
+    print(
+        f"House {house_id:05d} keeps a constant setpoint, so it uses the "
+        "constant-setpoint "
+        f"method (MATLAB `Step3a_Constant_Setpoint.m`) with its night window, "
+        f"{window}. Each night runs from the interval before the first heating "
+        "cycle starts to the interval in which the last one starts, so it covers "
+        f"whole cycles. Nights shorter than {settings.min_intervals} intervals "
+        f"({hours:.0f} h) are dropped.\n"
+    )
+print(
+    "Each night's segment is averaged into one point. Intervals missing heat, "
+    "indoor, or outdoor temperature, or inside an exclusion window, are left out "
+    "first. The window and design temperatures come from the MATLAB script for "
+    f"house {house_id:05d} (`data/metadata/design_load_settings.csv`).\n"
+)
+print(
+    "**Balance point.** On nights near or above the house's balance point, "
+    "internal and solar gains cover most of the loss, and heat supply no longer "
+    "rises with the indoor-outdoor temperature difference (ΔT). To keep only "
+    "nights where it does, the complete nights are split at the ΔT that "
+    "minimizes the overall RMSE of a two-part model, a constant below and a "
+    "straight line above, as in the utility-bill notebook. Only nights above "
+    "the split are fitted. The split is found separately for each heat-supply "
+    "series. No outliers are removed.\n"
+)
+complete_nights = analysis.complete_nights
+splits = {name: result.split for name, result in analysis.series.items()}
+
+
+def column_label(name: str) -> str:
+    return "Both series" if name == "both" else HEAT_LABELS[name]
+
+
+too_short = int(nightly["dropped"].eq("too short").sum()) if not nightly.empty else 0
+rows = [
+    ["Nights extracted", *(f"{len(nightly)}" for _ in series_to_fit)],
+    ["Too short", *(f"{too_short}" for _ in series_to_fit)],
+    ["Complete nights", *(f"{len(complete_nights)}" for _ in series_to_fit)],
+]
+if splits:
+    rows += [
+        [
+            "Balance-point ΔT (°C)",
+            *(
+                "none" if np.isinf(s.threshold_c) else f"{s.threshold_c:.1f}"
+                for s in splits.values()
+            ),
+        ],
+        ["Below the balance point", *(f"{s.n_below}" for s in splits.values())],
+        ["Fitted (above it)", *(f"{s.n_above}" for s in splits.values())],
+    ]
+print(
+    markdown_table(
+        rows,
+        ["", *(column_label(name) for name in series_to_fit)],
+        caption=caption("Nights extracted from the record, and the nights fitted."),
+        label="tbl-nights",
+        widths=[4, *([3] * len(series_to_fit))],
+        align="l" + "r" * len(series_to_fit),
+    )
+)
+print()
+
+# --- 1R1C fit and design load -------------------------------------------------
+print("## 1R1C fit and design load\n")
+print(
+    "The 1R1C model, heat supply = UA × ΔT − internal gains, is fitted to the "
+    f"nightly averages of house {house_id:05d} above the balance point by least squares "
+    "with both coefficients non-negative (as MATLAB's `lsqlin`), then "
+    "extrapolated to the design condition: "
+    f"{settings.design_indoor_temp_f:.0f} °F indoors and "
+    f"{settings.design_outdoor_temp_f:.0f} °F outdoors, a ΔT of "
+    f"{settings.design_delta_temp_c:.1f} °C. The interval is a 95% prediction "
+    "interval for a new night at that ΔT.\n"
+)
+for name, result in analysis.series.items():
+    if result.error:
+        print(f"{column_label(name)}: {result.error}\n")
+if not analysis.series:
+    print("No complete nights, so the model can't be fitted.\n")
+fitted = {name: r for name, r in analysis.series.items() if r.fit is not None}
+
+if fitted:
+    first = next(iter(fitted.values()))
+    low, high = first.fitted_delta_range_c
+    design_dt = settings.design_delta_temp_c
+    if first.interpolated:
+        print(
+            f"The fitted nights span a ΔT of {low:.1f} to {high:.1f} °C, which "
+            f"includes the design ΔT ({design_dt:.1f} °C), so the design load is "
+            "**interpolated** within the data.\n"
+        )
+    else:
+        beyond = design_dt - high if design_dt > high else low - design_dt
+        print(
+            f"The fitted nights span a ΔT of {low:.1f} to {high:.1f} °C, so the "
+            f"design ΔT ({design_dt:.1f} °C) lies {beyond:.1f} °C beyond the data: "
+            "the design load is **extrapolated**.\n"
+        )
+    values = list(fitted.values())
+    rows = [
+        ["Design load (BTU/h)", *(f"{r.design.btuh:,.0f}" for r in values)],
+        [
+            "95% prediction interval (BTU/h)",
+            *(
+                f"{r.design.lower_btuh:,.0f} to {r.design.upper_btuh:,.0f}"
+                for r in values
+            ),
+        ],
+        ["Design load (kW)", *(f"{r.design.kw:.1f}" for r in values)],
+        [
+            "95% prediction interval (kW)",
+            *(f"{r.design.lower_kw:.1f} to {r.design.upper_kw:.1f}" for r in values),
+        ],
+        ["UA (BTU/h·°F)", *(f"{r.fit.ua_btuh_per_f:,.0f}" for r in values)],
+        ["R value (K/kW)", *(f"{r.fit.r_value_k_per_kw:.2f}" for r in values)],
+        [
+            "Internal heat gain (BTU/h)",
+            *(f"{r.fit.internal_gain_btuh:,.0f}" for r in values),
+        ],
+        ["Nights fitted", *(f"{r.fit.n_days}" for r in values)],
+        [
+            "Fitted ΔT range (°C)",
+            *("{:.1f} to {:.1f}".format(*r.fitted_delta_range_c) for r in values),
+        ],
+        [
+            "Design ΔT within the data",
+            *(
+                "Yes (interpolated)" if r.interpolated else "No (extrapolated)"
+                for r in values
+            ),
+        ],
+        ["R²", *(f"{r.fit.r_squared:.3f}" for r in values)],
+        [
+            "F statistic (critical, α = 0.05)",
+            *(f"{r.fit.f_value:,.1f} ({r.fit.f_critical:.2f})" for r in values),
+        ],
+        [
+            "Model significant",
+            *("Yes" if r.fit.is_significant else "No" for r in values),
+        ],
+    ]
+    print(
+        markdown_table(
+            rows,
+            ["", *(column_label(name) for name in fitted)],
+            caption=caption(
+                "Design load and 1R1C fit"
+                + (
+                    " for each heat-supply series."
+                    if len(fitted) > 1
+                    else " (the two heat-supply series are identical)."
+                    if "both" in fitted
+                    else "."
+                )
+            ),
+            label="tbl-design-load",
+            widths=[4, *([3] * len(fitted))],
+            align="l" + "r" * len(fitted),
+        )
+    )
+    print()
+    for number, (name, result) in enumerate(fitted.items(), start=3):
+        title = label if name == "both" else f"{label}: {column_label(name).lower()}"
+        plot_1r1c_fit(result.fit, result.design, title, result.split)
+        plt.show()
+        which = (
+            "heat supplied (both series)"
+            if name == "both"
+            else f"the {HEAT_LABELS[name].lower()}"
+        )
+        print(
+            f"\n**Figure {number}.** House {house_id:05d}: nightly average of {which} "
+            "against the indoor-outdoor temperature difference. Filled points are "
+            "the nights above the balance point (dotted line), fitted with the "
+            "1R1C line and its 95% prediction band; hollow grey points are below "
+            "it and not fitted. The orange bar spans the prediction interval at "
+            f"the design ΔT ({result.design.delta_temp_c:.1f} °C).\n"
+        )
 ````
