@@ -540,6 +540,111 @@ def plot_r_squared_histogram(r_squared: pd.Series, title: str | None = None) -> 
     return figure
 
 
+_LEGEND_ORDER = [
+    "ΔT range of the fitted nights",
+    "Design ΔT above the largest fitted ΔT",
+    "Design ΔT",
+]
+
+
+def plot_design_extrapolation(houses: pd.DataFrame, title: str | None = None) -> Figure:
+    """Fitted nightly ΔT range and design ΔT, one horizontal bar per house.
+
+    ``houses`` has columns ``house_id``, ``min_dt``, ``max_dt``, and
+    ``design_dt`` (°C). Each row shows the fitted nights' ΔT range, the design
+    ΔT, and the gap between the largest fitted ΔT and the design ΔT, with
+    each value labeled.
+    """
+    rows = houses.sort_values("house_id", ascending=False).reset_index(drop=True)
+    y = np.arange(len(rows))
+    figure, axis = plt.subplots(figsize=(12, 1.8 + 1.0 * len(rows)))
+    axis.barh(
+        y,
+        rows["max_dt"] - rows["min_dt"],
+        left=rows["min_dt"],
+        height=0.32,
+        color=INDOOR_TEMP_COLOR,
+        label="ΔT range of the fitted nights",
+    )
+    axis.barh(
+        y,
+        rows["design_dt"] - rows["max_dt"],
+        left=rows["max_dt"],
+        height=0.32,
+        color=DESIGN_COLOR,
+        alpha=0.45,
+        label="Design ΔT above the largest fitted ΔT",
+    )
+    axis.scatter(
+        rows["design_dt"],
+        y,
+        marker="D",
+        s=80,
+        color=DESIGN_COLOR,
+        edgecolors="white",
+        linewidths=1.5,
+        zorder=3,
+        label="Design ΔT",
+    )
+    size = 15
+    pad = 0.3
+    for position, row in zip(y, rows.itertuples(), strict=True):
+        gap = row.design_dt - row.max_dt
+        axis.text(
+            row.min_dt - pad,
+            position,
+            f"{row.min_dt:.1f}",
+            ha="right",
+            va="center",
+            fontsize=size,
+        )
+        axis.text(
+            row.max_dt,
+            position - 0.2,
+            f"{row.max_dt:.1f}",
+            ha="center",
+            va="top",
+            fontsize=size,
+        )
+        axis.text(
+            row.design_dt + pad + 0.2,
+            position,
+            f"{row.design_dt:.1f}",
+            ha="left",
+            va="center",
+            fontsize=size,
+        )
+        axis.text(
+            (row.max_dt + row.design_dt) / 2,
+            position + 0.2,
+            f"+{gap:.1f}" if round(gap, 1) > 0 else f"+{gap:.2f}",
+            ha="center",
+            va="bottom",
+            fontsize=size,
+            fontweight="bold",
+        )
+    axis.set_yticks(y, [f"House {h:05d}" for h in rows["house_id"]])
+    axis.set_ylim(-0.8, len(rows) - 0.2)
+    low = float(rows["min_dt"].min())
+    high = float(rows["design_dt"].max())
+    axis.set_xlim(low - 3.5, high + 3.5)
+    axis.set_xlabel("Indoor-outdoor temperature difference, ΔT (°C)")
+    axis.xaxis.grid(True, color="lightgrey", linewidth=0.8)
+    axis.set_axisbelow(True)
+    axis.spines["right"].set_visible(False)
+    axis.tick_params(axis="y", length=0)
+    if title:
+        axis.set_title(title, fontsize=mpl.rcParams["axes.labelsize"])
+    handles, labels = axis.get_legend_handles_labels()
+    order = [labels.index(name) for name in sorted(labels, key=_LEGEND_ORDER.index)]
+    figure.legend(
+        [handles[i] for i in order], [labels[i] for i in order], loc="lower center"
+    )
+    # Leave about 1.4 in at the bottom for the three-line legend.
+    figure.tight_layout(rect=(0, 1.4 / figure.get_figheight(), 1, 1))
+    return figure
+
+
 def plot_1r1c_fit(
     fit: Fit1R1C,
     design: DesignLoad,

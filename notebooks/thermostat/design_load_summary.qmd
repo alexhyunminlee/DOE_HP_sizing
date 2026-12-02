@@ -43,7 +43,12 @@ for start in starts:
         continue
     break
 
-from utils.design_load import analyze_house, design_settings, plot_r_squared_histogram
+from utils.design_load import (
+    analyze_house,
+    design_settings,
+    plot_design_extrapolation,
+    plot_r_squared_histogram,
+)
 from utils.equipment import load_equipment
 from utils.thermostat import HEAT_SERIES, load_house
 from utils.utils import apply_journal_style, markdown_table, thermostat_dir
@@ -130,6 +135,13 @@ if not weak.empty:
     print(f"Houses with R² below 0.5: {listed}.\n")
 
 # --- Interpolation ----------------------------------------------------------
+
+
+def format_gap(value: float) -> str:
+    """One decimal, or two where one decimal would round to 0.0."""
+    return f"{value:.1f}" if round(value, 1) > 0 else f"{value:.2f}"
+
+
 print("## Design ΔT within the data\n")
 inside = fitted["interpolated"].astype(bool)
 gap = (fitted["design_dt"] - fitted["max_dt"]).where(~inside)
@@ -154,10 +166,23 @@ print(
 )
 if (~inside).any():
     listed = ", ".join(
-        f"{row.house_id:05d} (+{row.design_dt - row.max_dt:.1f}\u00a0°C)"
+        f"{row.house_id:05d} (+{format_gap(row.design_dt - row.max_dt)}\u00a0°C)"
         for row in fitted.loc[~inside].sort_values("house_id").itertuples()
     )
     print(f"Extrapolated houses: {listed}.\n")
+    extrapolated = fitted.loc[~inside, ["house_id", "min_dt", "max_dt", "design_dt"]]
+    plot_design_extrapolation(
+        extrapolated, f"The {len(extrapolated)} extrapolated houses"
+    )
+    plt.show()
+    print(
+        "\n**Figure 2.** Each extrapolated house's fitted nights and design "
+        "condition. The blue bar spans the indoor-outdoor temperature difference "
+        "(ΔT, °C) of the nights fitted, labeled with its smallest (left) and "
+        "largest (below) value. The diamond is the design ΔT (right), and the "
+        "orange segment and the bold number above it are the design ΔT minus "
+        "the largest fitted ΔT.\n"
+    )
 
 # --- Per-house table --------------------------------------------------------
 print("## Results by house\n")
@@ -209,7 +234,7 @@ for part, first in enumerate(range(0, len(table), rows_per_table), start=1):
             ],
             caption=f"Results by house, {chunk[0][0]} to {chunk[-1][0]}.",
             label=f"tbl-houses-{part}",
-            widths=[2, 3, 2, 3, 3, 2, 2, 2, 4],
+            widths=[2, 3, 2, 3, 3, 2, 2, 2, 6],
             align="clrrrrcrr",
         )
     )
