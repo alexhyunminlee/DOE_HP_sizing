@@ -153,18 +153,22 @@ class DesignSettings:
         return MIN_INTERVALS[self.method]
 
 
+def load_design_load_settings() -> pd.DataFrame:
+    """``data/metadata/design_load_settings.csv``, indexed by integer house_id."""
+    path = project_root() / "data" / "metadata" / "design_load_settings.csv"
+    return pd.read_csv(path).set_index("house_id")
+
+
 def design_settings(house_id: int) -> DesignSettings:
     """The house's row of ``design_load_settings.csv``.
 
     Raises ValueError if the house has none.
     """
-    path = project_root() / "data" / "metadata" / "design_load_settings.csv"
-    table = pd.read_csv(path, dtype={"house_id": str})
-    rows = table.loc[table.house_id.astype(int).eq(house_id)]
-    if rows.empty:
-        message = f"House {house_id:05d} has no row in {path.name}."
+    table = load_design_load_settings()
+    if house_id not in table.index:
+        message = f"House {house_id:05d} has no row in design_load_settings.csv."
         raise ValueError(message)
-    row = rows.iloc[0]
+    row = table.loc[house_id]
     return DesignSettings(
         house_id=house_id,
         method=row.method,

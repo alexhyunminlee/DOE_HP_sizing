@@ -15,11 +15,11 @@ setup:
     uv sync --locked
     uv run --locked prek install --install-hooks
 
-# Render every notebook to HTML under output/
+# Render the notebooks listed in _quarto.yml (those that need no house number) to output/notebooks/
 render: setup
     uv run --locked quarto render
 
-# Render one notebook. Usage: just render-one notebooks/eda.qmd
+# Render one notebook. Usage: just render-one notebooks/metadata_analysis.qmd
 render-one file: setup
     uv run --locked quarto render {{ file }}
 
@@ -38,6 +38,16 @@ thermostat-design-load house_id *options: setup
 # Render one house's utility-bill report to output/house_#####/. Usage: just bill-eda 1
 bill-eda house_id: setup
     @just _render-bill {{ house_id }} eda
+
+# Plot the house, equipment, and design-load metadata to output/metadata_analysis.pdf
+metadata-analysis: setup
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p output
+    uv run --locked quarto render notebooks/metadata_analysis.qmd --to typst --no-clean
+    mv notebooks/metadata_analysis.pdf output/metadata_analysis.pdf
+    echo ""
+    echo "Done. The report is at: output/metadata_analysis.pdf"
 
 # Render notebooks/thermostat/<notebook>.qmd per house; "all" renders every house, plus <notebook>_summary.qmd if it exists, and combines them into output/all_houses_<notebook>.pdf
 _render-house house_id notebook *options:
@@ -141,6 +151,6 @@ check: setup
     echo "🚀 Linting and formatting code"
     uv run prek run -a
 
-# Delete rendered HTML, Quarto's execution cache, and Ruff's cache
+# Delete built reports, Quarto's execution cache, and Ruff's cache
 clean:
     rm -rf output .quarto .ruff_cache

@@ -77,6 +77,13 @@ _CORNERS = {
 }
 
 
+# Histogram box plot, as fractions of the y-axis height: its center, its
+# height, and the top of the statistics box below it.
+_BOX_Y = 1.15 / 1.3
+_BOX_HEIGHT = 0.08 / 1.3
+_STATS_TOP = _BOX_Y - _BOX_HEIGHT
+
+
 def apply_style() -> None:
     """Set matplotlib defaults to the repo figure style.
 
@@ -137,6 +144,36 @@ def stats_box(axis: Axes, text: str, loc: str = "upper left") -> None:
     )
 
 
+def plot_counts(
+    counts: pd.Series,
+    xlabel: str,
+    ylabel: str = "Count",
+    title: str | None = None,
+) -> Figure:
+    """Bar chart of counts, one bar per category, each labeled with its count.
+
+    ``counts`` is indexed by category label, in the order to draw.
+    """
+    figure, axis = plt.subplots(figsize=WIDE)
+    bars = axis.bar(
+        [str(label) for label in counts.index],
+        counts.to_numpy(),
+        width=0.6,
+        color=HISTOGRAM_COLOR,
+        alpha=BAR_ALPHA,
+        edgecolor="black",
+    )
+    axis.bar_label(bars, fontsize=TEXT_SIZE, padding=4)
+    axis.set_ylim(0, float(counts.max()) * 1.15)
+    axis.grid(visible=False, axis="x")
+    axis.set_xlabel(xlabel)
+    axis.set_ylabel(ylabel)
+    if title:
+        axis.set_title(title)
+    figure.tight_layout()
+    return figure
+
+
 def plot_histogram(
     values: pd.Series,
     xlabel: str,
@@ -149,11 +186,13 @@ def plot_histogram(
 
     Whiskers reach the furthest values within 1.5 IQR of the box; values
     beyond them are outliers, marked with black crosses. The statistics box
-    sits below the box plot, on the side away from the median.
+    sits below the box plot, in the upper corner where the y-axis needs the
+    least room for the box to clear every bar (the side away from the median
+    when both need the same).
     """
     data = pd.Series(values).dropna().astype(float)
     figure, axis = plt.subplots(figsize=WIDE)
-    counts, _, _ = axis.hist(
+    counts, edges, _ = axis.hist(
         data,
         bins=bins,
         range=xlim,
@@ -168,7 +207,53 @@ def plot_histogram(
     outliers = data[(data < low) | (data > high)]
 
     top = float(counts.max())
-    box_y, box_height = top * 1.15, top * 0.08
+    if xlim is not None:
+        axis.set_xlim(xlim)
+    axis.set_ylim(0, top * 1.3)
+    axis.set_xlabel(xlabel)
+    axis.set_ylabel("Count")
+    if title:
+        axis.set_title(title)
+    stats = axis.text(
+        0.02,
+        _STATS_TOP,
+        f"Count: {len(data)}, Outliers: {len(outliers)}\n"
+        f"Mean: {data.mean():.{digits}f}, Median: {median:.{digits}f}\n"
+        f"Q1: {q1:.{digits}f}, Q3: {q3:.{digits}f}",
+        transform=axis.transAxes,
+        horizontalalignment="left",
+        verticalalignment="top",
+        fontsize=TEXT_SIZE,
+        bbox=STATS_BOX,
+        zorder=6,
+    )
+    figure.tight_layout()
+
+    # The y-axis top each side needs for the statistics box to clear its bars.
+    figure.canvas.draw()
+    box = stats.get_bbox_patch().get_window_extent()
+    frame = axis.get_window_extent()
+    width, height = box.width / frame.width, box.height / frame.height
+    x_low, x_high = axis.get_xlim()
+    reach = (width + 0.02) * (x_high - x_low)
+
+    def needed_top(start: float, end: float) -> float:
+        under = counts[(edges[:-1] < end) & (edges[1:] > start)]
+        tallest = float(under.max()) if len(under) else 0.0
+        return max(top * 1.3, tallest / (_STATS_TOP - height) * 1.03)
+
+    needed = {
+        "left": needed_top(x_low, x_low + reach),
+        "right": needed_top(x_high - reach, x_high),
+    }
+    away = "left" if median > (x_low + x_high) / 2 else "right"
+    side = min(needed, key=lambda s: (needed[s], s != away))
+    y_top = needed[side]
+    axis.set_ylim(0, y_top)
+    stats.set_x(0.02 if side == "left" else 0.98)
+    stats.set_horizontalalignment(side)
+
+    box_y, box_height = _BOX_Y * y_top, _BOX_HEIGHT * y_top
     axis.add_patch(
         Rectangle(
             (q1, box_y - box_height / 2),
@@ -206,29 +291,5 @@ def plot_histogram(
             zorder=5,
             clip_on=False,
         )
-
-    if xlim is not None:
-        axis.set_xlim(xlim)
-    axis.set_ylim(0, top * 1.3)
-    axis.set_xlabel(xlabel)
-    axis.set_ylabel("Count")
-    if title:
-        axis.set_title(title)
-    # Statistics box: just below the box plot, on the side away from the median.
-    x_low, x_high = axis.get_xlim()
-    left = median > (x_low + x_high) / 2
-    axis.text(
-        0.02 if left else 0.98,
-        (box_y - box_height) / axis.get_ylim()[1],
-        f"Count: {len(data)}, Outliers: {len(outliers)}\n"
-        f"Mean: {data.mean():.{digits}f}, Median: {median:.{digits}f}\n"
-        f"Q1: {q1:.{digits}f}, Q3: {q3:.{digits}f}",
-        transform=axis.transAxes,
-        horizontalalignment="left" if left else "right",
-        verticalalignment="top",
-        fontsize=TEXT_SIZE,
-        bbox=STATS_BOX,
-        zorder=6,
-    )
     figure.tight_layout()
     return figure

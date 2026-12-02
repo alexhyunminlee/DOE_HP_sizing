@@ -81,6 +81,13 @@ def project_root() -> Path:
     raise FileNotFoundError(message)
 
 
+def load_survey() -> pd.DataFrame:
+    """``data/metadata/survey.csv``, indexed by integer house_id."""
+    return pd.read_csv(project_root() / "data" / "metadata" / "survey.csv").set_index(
+        "house_id"
+    )
+
+
 def fahrenheit_to_celsius[T: (float, pd.Series)](temperature_f: T) -> T:
     return (temperature_f - 32) * 5 / 9
 

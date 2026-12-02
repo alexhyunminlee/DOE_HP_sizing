@@ -128,7 +128,8 @@ house. It opens with a summary of those houses
 (`notebooks/thermostat/design_load_summary.qmd`, also saved as
 `output/all_houses_design_load_summary.pdf`): a histogram of the fits' R², the
 share of houses whose design ΔT lies within their fitted nights
-(interpolated) or beyond them (extrapolated), and a results table by house.
+(interpolated) or beyond them (extrapolated), a chart of each extrapolated
+house's fitted and design ΔT, and a results table by house.
 `just thermostat-eda all` works the same way and writes
 `output/all_houses_eda.pdf`, without a summary.
 
@@ -146,6 +147,15 @@ just thermostat-design-load all --exclude-anomalies --exclude-small-samples
   summary leaves them out of its results and lists them.
 
 Each report states which options it was run with.
+
+To plot the metadata of all houses (floor area, construction year, elevation,
+floors, states, heating equipment, and design-load settings):
+
+```sh
+just metadata-analysis
+```
+
+This saves `output/metadata_analysis.pdf`.
 
 To explore one house's utility bills against thermostat temperatures:
 
@@ -385,19 +395,21 @@ are the same kind of ERA5 data, used by the bill notebook.
 ## Notebooks
 
 Quarto notebooks (`.qmd`) live under `notebooks/`. Rendering runs the Python in
-each one and writes HTML to `output/` (gitignored). Rendering always
+each one and writes a PDF under `output/` (gitignored). Rendering always
 re-executes the code, so new data show up without editing the notebooks.
 
-| Notebook                               | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `notebooks/eda.qmd`                    | Generic summary of every CSV directly inside `data/`: shape, column types, missing values, numeric summary, and histograms.                                                                                                                                                                                                                                                                                                                    |
-| `notebooks/thermostat/eda.qmd`         | Thermostat exploration for one house. Converts temperatures to °C, computes heat-stage runtime fraction per interval, and plots about four days of heat setpoint vs. indoor temperature to show nighttime setback patterns.                                                                                                                                                                                                                    |
-| `notebooks/thermostat/design_load.qmd` | Heating design load for one house. Combines all of the house's thermostats and heating units into one 5-minute series and checks it (equipment, indoor reading, how the data were combined, the two heat-supply series, the coldest four days), extracts one segment per night, fits the 1R1C model to the nightly averages, and extrapolates to the design condition with a 95% prediction interval, for each heat-supply series (see below). |
-| `notebooks/bill/eda.qmd`               | Utility-bill exploration for one house. Joins each billing period to the mean thermostat indoor temperature (or 70 °F if `data_thermostat_1.csv` is missing) and ERA5 outdoor `temperature (degC)` from `weather_data.csv`, finds the $\Delta T$ threshold that splits baseload from heating months, and plots monthly average heat supply against $\Delta T$.                                                                                 |
+| Notebook                                       | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `notebooks/thermostat/eda.qmd`                 | Thermostat exploration for one house. Converts temperatures to °C, computes heat-stage runtime fraction per interval, and plots about four days of heat setpoint vs. indoor temperature to show nighttime setback patterns.                                                                                                                                                                                                                    |
+| `notebooks/thermostat/design_load.qmd`         | Heating design load for one house. Combines all of the house's thermostats and heating units into one 5-minute series and checks it (equipment, indoor reading, how the data were combined, the two heat-supply series, the coldest four days), extracts one segment per night, fits the 1R1C model to the nightly averages, and extrapolates to the design condition with a 95% prediction interval, for each heat-supply series (see below). |
+| `notebooks/thermostat/design_load_summary.qmd` | Summary of the houses in one `just thermostat-design-load all` run, placed first in the combined PDF: R² histogram, interpolated and extrapolated houses, and results by house.                                                                                                                                                                                                                                                                |
+| `notebooks/metadata_analysis.qmd`              | Metadata of all houses: histograms of conditioned floor area, construction year, elevation, rated heating output, AFUE, and design outdoor temperature; bar charts of floors and furnace staging; houses per state; rated heating output against floor area.                                                                                                                                                                                   |
+| `notebooks/bill/eda.qmd`                       | Utility-bill exploration for one house. Joins each billing period to the mean thermostat indoor temperature (or 70 °F if `data_thermostat_1.csv` is missing) and ERA5 outdoor `temperature (degC)` from `weather_data.csv`, finds the $\Delta T$ threshold that splits baseload from heating months, and plots monthly average heat supply against $\Delta T$.                                                                                 |
 
-The thermostat and bill notebooks read the house number from the `HOUSE_ID`
-environment variable (set for you by `just thermostat-eda <id>`,
+The per-house thermostat and bill notebooks read the house number from the
+`HOUSE_ID` environment variable (set for you by `just thermostat-eda <id>`,
 `just thermostat-design-load <id>`, and `just bill-eda <id>`). The design-load
+summary reads the houses of the run from `HOUSE_IDS`. The design-load
 notebooks read their options from `EXCLUDE_ANOMALIES` and
 `EXCLUDE_SMALL_SAMPLES` (`1` turns an option on). The thermostat EDA shows each
 thermostat CSV on its own page; the design-load notebook combines them.
@@ -485,18 +497,19 @@ averages, using the house's method, night window, and design temperatures in
 These commands are for developing the notebooks. The report commands above
 are the only ones meant for people viewing results.
 
-| Command                      | What it does                                           |
-| ---------------------------- | ------------------------------------------------------ |
-| `just`                       | List all commands                                      |
-| `just render`                | Build the general data-summary report into `output/`   |
-| `just render-one <file.qmd>` | Build one notebook                                     |
-| `just preview`               | Live preview that rebuilds when a notebook changes     |
-| `just check`                 | Format and lint everything (also runs on `git commit`) |
-| `just clean`                 | Delete built reports and caches                        |
+| Command                      | What it does                                                           |
+| ---------------------------- | ---------------------------------------------------------------------- |
+| `just`                       | List all commands                                                      |
+| `just render`                | Build the notebooks that need no house number into `output/notebooks/` |
+| `just render-one <file.qmd>` | Build one notebook                                                     |
+| `just preview`               | Live preview that rebuilds when a notebook changes                     |
+| `just check`                 | Format and lint everything (also runs on `git commit`)                 |
+| `just clean`                 | Delete built reports and caches                                        |
 
-`just render` skips the thermostat and bill notebooks because they need a house
-number.
-To add an analysis, create a new `.qmd` under `notebooks/` and run
+`just render` builds the notebooks listed under `render` in `_quarto.yml`
+(`notebooks/metadata_analysis.qmd`). It skips the thermostat and bill notebooks
+because they need a house number. To add an analysis that needs no house
+number, create a new `.qmd` under `notebooks/`, add it to that list, and run
 `just render`. File paths inside notebooks are relative to the repo root, so
 `Path("data") / ...` works from any subfolder.
 

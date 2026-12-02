@@ -1,0 +1,229 @@
+---
+title: "House, equipment, and design-load metadata"
+date: today
+number-sections: true
+format:
+  typst:
+    papersize: us-letter
+    margin:
+      x: 1in
+      y: 1in
+    fontsize: 11pt
+    mainfont: TeX Gyre Termes
+    # Fonts committed to the repo, so the PDF looks the same on every machine.
+    font-paths: ../style/fonts
+execute:
+  echo: false
+  warning: false
+  daemon: false
+---
+
+````{python}
+#| output: asis
+
+import itertools
+import os
+import sys
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import pandas as pd
+
+# Quarto may run this notebook from its own folder, so locate the repo root
+# before importing project code.
+starts = [Path.cwd()]
+if project_dir := os.environ.get("QUARTO_PROJECT_DIR"):
+    starts.append(Path(project_dir))
+for start in starts:
+    for candidate in [start, *start.parents]:
+        if (candidate / "pyproject.toml").is_file():
+            sys.path.insert(0, str(candidate))
+            break
+    else:
+        continue
+    break
+
+from utils.design_load import load_design_load_settings
+from utils.equipment import load_equipment
+from utils.metadata import house_rated_output_btuh, plot_output_vs_floor_area
+from utils.style import apply_style, plot_counts, plot_histogram
+from utils.utils import load_survey, markdown_table
+
+apply_style()
+
+survey = load_survey()
+equipment = load_equipment()
+settings = load_design_load_settings()
+figure_number = itertools.count(1)
+
+
+def show(caption: str) -> int:
+    """Show the current figure, then its numbered caption; return the number."""
+    number = next(figure_number)
+    plt.show()
+    print(f"\n**Figure {number}.** {caption}\n")
+    return number
+
+
+def count_text(counts: pd.Series, noun: str) -> str:
+    """For example "70 °F in 49 houses, 68 °F in 24, and 72 °F in 1"."""
+    parts = [f"{label} in {count}" for label, count in counts.items()]
+    parts[0] += f" {noun}"
+    if len(parts) <= 2:
+        return " and ".join(parts)
+    return ", ".join(parts[:-1]) + f", and {parts[-1]}"
+
+
+print(
+    "This report summarizes the metadata of the houses: the homeowner survey "
+    "(`data/metadata/survey.csv`), the heating equipment "
+    "(`data/equipment/equipment.csv`), and the design-load settings "
+    "(`data/metadata/design_load_settings.csv`).\n"
+)
+print(
+    "Each histogram has 15 bins. Above the bars is a box plot: the box spans the "
+    "first to third quartile, the red line is the median, whiskers reach the "
+    "furthest values within 1.5 times the interquartile range, and crosses are "
+    "values beyond them.\n"
+)
+
+# --- Houses -----------------------------------------------------------------
+print("## Houses\n")
+states = survey["survey.state"].value_counts()
+house_types = survey["survey.house_type"].value_counts()
+print(
+    f"The survey covers {len(survey)} houses in {len(states)} states. House type: "
+    f"{count_text(house_types, 'houses')}.\n"
+)
+
+plot_histogram(
+    survey["survey.conditioned_floor_area_sqft"],
+    "Conditioned floor area (ft²)",
+    digits=0,
+)
+show(
+    f"Conditioned floor area of the {len(survey)} houses "
+    "(`survey.conditioned_floor_area_sqft`)."
+)
+
+plot_histogram(
+    survey["survey.original_construction_year"], "Construction year", digits=0
+)
+show(
+    f"Year each of the {len(survey)} houses was built "
+    "(`survey.original_construction_year`)."
+)
+
+plot_histogram(survey["elevation_ft"], "Elevation (ft)", digits=0)
+show(f"Elevation of each house's city (`elevation_ft`), {len(survey)} houses.")
+
+floors = survey["survey.n_floors"].value_counts().sort_index()
+floors.index = [f"{value:g}" for value in floors.index]
+plot_counts(floors, "Floors", "Houses")
+show(f"Number of floors of the {len(survey)} houses (`survey.n_floors`).")
+
+# Houses per state, in three side-by-side column pairs.
+by_state = [(state, str(count)) for state, count in states.items()]
+rows_per_column = -(-len(by_state) // 3)
+columns = [
+    by_state[i : i + rows_per_column] for i in range(0, len(by_state), rows_per_column)
+]
+rows = []
+for i in range(rows_per_column):
+    row = []
+    for column in columns:
+        row += list(column[i]) if i < len(column) else ["", ""]
+    rows.append(row)
+print(
+    markdown_table(
+        rows,
+        ["State", "Houses"] * len(columns),
+        caption="Houses per state (`survey.state`).",
+        label="tbl-states",
+        align="lr" * len(columns),
+    )
+)
+print()
+
+# --- Heating equipment ------------------------------------------------------
+print("```{=typst}\n#pagebreak()\n```\n")
+print("## Heating equipment\n")
+units = equipment.drop_duplicates(["house_id", "equipment_id"])
+gas = units.loc[units.heating_type.eq("natural_gas_furnace")]
+electric = units.loc[units.heating_type.eq("electric_resistance")]
+thermostats = equipment.groupby("house_id").thermostat_id.nunique().value_counts()
+units_per_house = units.groupby("house_id").size().value_counts()
+electric_houses = ", ".join(f"{h:05d}" for h in electric.house_id)
+electric_text = (
+    f" One unit, in house {electric_houses}, is electric resistance and has no "
+    "rated values."
+    if len(electric) == 1
+    else f" {len(electric)} units, in houses {electric_houses}, are electric "
+    "resistance and have no rated values."
+    if len(electric)
+    else ""
+)
+packaged = int(gas.equipment_type.eq("packaged_gas_electric").sum())
+print(
+    f"The equipment file lists {len(units)} heating units in "
+    f"{equipment.house_id.nunique()} houses. Thermostats per house: "
+    f"{count_text(thermostats.sort_index().rename(lambda n: str(n)), 'houses')}. "
+    "Units per house: "
+    f"{count_text(units_per_house.sort_index().rename(lambda n: str(n)), 'houses')}."
+    f"{electric_text} The other {len(gas)} units are gas furnaces, {packaged} of "
+    "them packaged gas-electric units.\n"
+)
+
+stage_labels = {"1": "Single-stage", "2": "Two-stage", "modulating": "Modulating"}
+stages = gas.furnace_stages.astype(str).map(stage_labels).value_counts()
+stages = stages.reindex([s for s in stage_labels.values() if s in stages.index])
+plot_counts(stages, "Furnace staging", "Units")
+show(f"Staging of the {len(gas)} gas furnaces (`furnace_stages`).")
+
+print("```{=typst}\n#pagebreak()\n```\n")
+output = house_rated_output_btuh(equipment)
+plot_histogram(output / 1000, "Rated heating output (kBTU/h)", digits=0)
+output_figure = show(
+    f"Rated heating output of the {len(output)} houses with gas furnaces, summed "
+    "over each house's units. A unit counts at its highest rate: high fire "
+    "(`stage_2_output_btuh`) on two-stage and modulating furnaces, "
+    "`stage_1_output_btuh` otherwise. Sea-level ratings, not adjusted for "
+    "elevation."
+)
+
+afue = gas.rated_afue.dropna() * 100
+plot_histogram(afue, "Rated AFUE (%)", digits=1)
+show(
+    f"Rated annual fuel utilization efficiency (`rated_afue`) of the {len(afue)} "
+    "gas furnaces with a rating."
+)
+
+plot_output_vs_floor_area(survey["survey.conditioned_floor_area_sqft"], output)
+show(
+    f"Rated heating output of each house with gas furnaces (as in Figure "
+    f"{output_figure}) against its conditioned floor area."
+)
+
+# --- Design-load settings ---------------------------------------------------
+print("```{=typst}\n#pagebreak()\n```\n")
+print("## Design-load settings\n")
+methods = settings.method.map(
+    {"setback": "setback", "constant_setpoint": "constant setpoint"}
+).value_counts()
+indoor = settings.design_indoor_temp_f.value_counts().rename(lambda t: f"{t:g} °F")
+with_windows = int(settings.exclusion_start.notna().sum())
+print(
+    f"The settings file covers {len(settings)} houses. Method: "
+    f"{count_text(methods, 'houses')}. Design indoor temperature: "
+    f"{count_text(indoor, 'houses')}. Houses with exclusion windows: "
+    f"{with_windows}.\n"
+)
+
+plot_histogram(
+    settings.design_outdoor_temp_f, "Design outdoor temperature (°F)", digits=1
+)
+show(
+    f"Design outdoor temperature (`design_outdoor_temp_f`) of the {len(settings)} "
+    "houses."
+)
+````

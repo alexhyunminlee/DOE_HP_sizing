@@ -18,7 +18,7 @@ from typing import Literal
 
 import pandas as pd
 
-from utils.utils import project_root
+from utils.utils import load_survey, project_root
 
 RATED_UP_TO_FT = 2000.0
 
@@ -224,9 +224,7 @@ def load_elevation() -> pd.Series:
 
     From the ``elevation_ft`` column of ``data/metadata/survey.csv``.
     """
-    path = project_root() / "data" / "metadata" / "survey.csv"
-    survey = pd.read_csv(path, dtype={"house_id": str})
-    return survey.set_index(survey.house_id.astype(int)).elevation_ft
+    return load_survey().elevation_ft
 
 
 def load_equipment() -> pd.DataFrame:

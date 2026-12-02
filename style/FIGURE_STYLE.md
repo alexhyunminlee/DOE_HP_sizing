@@ -89,8 +89,11 @@ below that, so they never mark two series in the same figure.
 
 - **Histogram** (`plot_histogram`): 15 bins, y label `Count`. Above the bars,
   a horizontal box plot: wheat box from Q1 to Q3, red median, black whiskers
-  to the furthest values within 1.5 IQR, black crosses beyond. Below it, on
-  the side away from the median, a statistics box with count, outliers, mean,
-  median, Q1, and Q3.
+  to the furthest values within 1.5 IQR, black crosses beyond. Below it, a
+  statistics box with count, outliers, mean, median, Q1, and Q3, in the upper
+  corner where it clears the bars with the least added height (the side away
+  from the median when both are equal).
+- **Bar chart of counts** (`plot_counts`): one vertical bar per category in
+  lightskyblue, each labeled with its count; grid on the value axis only.
 - **Scatter with a fit**: blue points, red fitted line, and the fit equation,
   R², and n in a statistics box (`stats_box`), not in the legend.
