@@ -61,7 +61,13 @@ from utils.thermostat import (
     plot_daily,
     plot_window,
 )
-from utils.design_load import analyze_house, design_settings, plot_1r1c_fit
+from utils.design_load import (
+    MIN_FITTED_NIGHTS,
+    RunOptions,
+    analyze_house,
+    design_settings,
+    plot_1r1c_fit,
+)
 from utils.style import apply_style
 from utils.utils import markdown_table
 
@@ -84,8 +90,19 @@ label = f"House {house_id:05d}"
 series_to_fit = (
     dict(HEAT_SERIES) if house.stage_unlogged else {"both": HEAT_SERIES["low fire"]}
 )
-analysis = analyze_house(data, settings, series_to_fit)
+options = RunOptions.from_env()
+analysis = analyze_house(
+    data, settings, series_to_fit, exclude_anomalies=options.exclude_anomalies
+)
 nightly = analysis.nightly
+small_sample = (
+    options.exclude_small_samples and analysis.nights_fitted < MIN_FITTED_NIGHTS
+)
+excluded_text = (
+    f"**House {house_id:05d} is excluded: {analysis.nights_fitted} nights are "
+    f"fitted, fewer than the {MIN_FITTED_NIGHTS} required by "
+    "`--exclude-small-samples`. No design load is reported.**\n"
+)
 hours_per_interval = TIMESTEP.total_seconds() / 3600
 # A thermostat sensor this far from ecobee's sensor average in winter is noted.
 large_offset_f = 2.0
@@ -112,6 +129,9 @@ print(
     "the nightly averages, extrapolated to the design condition with a 95% "
     "prediction interval (Section 7).\n"
 )
+print(f"**Options.** {options.describe()}\n")
+if small_sample:
+    print(excluded_text)
 
 # --- Equipment -------------------------------------------------------------
 print("## Heating equipment\n")
@@ -286,8 +306,14 @@ if not shared.empty:
 
 windows = exclusion_windows(house_id)
 if not windows.empty:
+    handling = (
+        "left out of the nightly averages"
+        if options.exclude_anomalies
+        else "kept in this run (`--exclude-anomalies` leaves them out)"
+    )
     print(
-        "Exclusion windows from `data/metadata/design_load_settings.csv` are flagged:\n"
+        "Exclusion windows from `data/metadata/design_load_settings.csv`, "
+        f"{handling}:\n"
     )
     for window in windows.itertuples():
         print(
@@ -497,8 +523,9 @@ else:
     )
 print(
     "Each night's segment is averaged into one point. Intervals missing heat, "
-    "indoor, or outdoor temperature, or inside an exclusion window, are left out "
-    "first. The window and design temperatures are in "
+    "indoor, or outdoor temperature"
+    + (", or inside an exclusion window," if options.exclude_anomalies else "")
+    + " are left out first. The window and design temperatures are in "
     "`data/metadata/design_load_settings.csv`.\n"
 )
 print(
@@ -551,22 +578,26 @@ print()
 
 # --- 1R1C fit and design load -------------------------------------------------
 print("## 1R1C fit and design load\n")
-print(
-    "The 1R1C model, heat supply = UA × ΔT − internal gains, is fitted to the "
-    f"nightly averages of house {house_id:05d} above the balance point by least squares "
-    "with both coefficients non-negative, then "
-    "extrapolated to the design condition: "
-    f"{settings.design_indoor_temp_f:.0f} °F indoors and "
-    f"{settings.design_outdoor_temp_f:.0f} °F outdoors, a ΔT of "
-    f"{settings.design_delta_temp_c:.1f} °C. The interval is a 95% prediction "
-    "interval for a new night at that ΔT.\n"
-)
-for name, result in analysis.series.items():
-    if result.error:
-        print(f"{column_label(name)}: {result.error}\n")
-if not analysis.series:
-    print("No complete nights, so the model can't be fitted.\n")
-fitted = {name: r for name, r in analysis.series.items() if r.fit is not None}
+if small_sample:
+    print(excluded_text)
+    fitted = {}
+else:
+    print(
+        "The 1R1C model, heat supply = UA × ΔT − internal gains, is fitted to the "
+        f"nightly averages of house {house_id:05d} above the balance point by least squares "
+        "with both coefficients non-negative, then "
+        "extrapolated to the design condition: "
+        f"{settings.design_indoor_temp_f:.0f} °F indoors and "
+        f"{settings.design_outdoor_temp_f:.0f} °F outdoors, a ΔT of "
+        f"{settings.design_delta_temp_c:.1f} °C. The interval is a 95% prediction "
+        "interval for a new night at that ΔT.\n"
+    )
+    for name, result in analysis.series.items():
+        if result.error:
+            print(f"{column_label(name)}: {result.error}\n")
+    if not analysis.series:
+        print("No complete nights, so the model can't be fitted.\n")
+    fitted = {name: r for name, r in analysis.series.items() if r.fit is not None}
 
 if fitted:
     first = next(iter(fitted.values()))

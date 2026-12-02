@@ -31,18 +31,30 @@ preview: setup
 thermostat-eda house_id: setup
     @just _render-house {{ house_id }} eda
 
-# Estimate a house's heating design load to output/house_#####/. Usage: just thermostat-design-load 52, or just thermostat-design-load all
-thermostat-design-load house_id: setup
-    @just _render-house {{ house_id }} design_load
+# Estimate a house's heating design load to output/house_#####/. Usage: just thermostat-design-load 52, or all instead of 52; options --exclude-anomalies and --exclude-small-samples
+thermostat-design-load house_id *options: setup
+    @just _render-house {{ house_id }} design_load {{ options }}
 
 # Render one house's utility-bill report to output/house_#####/. Usage: just bill-eda 1
 bill-eda house_id: setup
     @just _render-bill {{ house_id }} eda
 
 # Render notebooks/thermostat/<notebook>.qmd per house; "all" renders every house, plus <notebook>_summary.qmd if it exists, and combines them into output/all_houses_<notebook>.pdf
-_render-house house_id notebook:
+_render-house house_id notebook *options:
     #!/usr/bin/env bash
     set -euo pipefail
+    # Read by utils.design_load.RunOptions.
+    export EXCLUDE_ANOMALIES=0 EXCLUDE_SMALL_SAMPLES=0
+    for option in {{ options }}; do
+        case "$option" in
+            --exclude-anomalies) EXCLUDE_ANOMALIES=1 ;;
+            --exclude-small-samples) EXCLUDE_SMALL_SAMPLES=1 ;;
+            *)
+                echo "Unknown option: $option (use --exclude-anomalies or --exclude-small-samples)" >&2
+                exit 1
+                ;;
+        esac
+    done
     report_path() {
         local house
         house="house_$(printf '%05d' "$1")"

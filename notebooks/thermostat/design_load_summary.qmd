@@ -44,6 +44,8 @@ for start in starts:
     break
 
 from utils.design_load import (
+    MIN_FITTED_NIGHTS,
+    RunOptions,
     analyze_house,
     design_settings,
     plot_design_extrapolation,
@@ -66,6 +68,7 @@ if not house_ids:
         if thermostat_dir(int(h)).is_dir()
     ]
 
+options = RunOptions.from_env()
 rows = []
 for house_id in house_ids:
     house = load_house(house_id)
@@ -73,7 +76,9 @@ for house_id in house_ids:
     series_to_fit = (
         dict(HEAT_SERIES) if house.stage_unlogged else {"both": HEAT_SERIES["low fire"]}
     )
-    analysis = analyze_house(house.data, settings, series_to_fit)
+    analysis = analyze_house(
+        house.data, settings, series_to_fit, exclude_anomalies=options.exclude_anomalies
+    )
     low = analysis.series.get("low fire", analysis.series.get("both"))
     high = analysis.series.get("high fire", low)
     row = {
@@ -81,6 +86,7 @@ for house_id in house_ids:
         "method": settings.method,
         "design_dt": settings.design_delta_temp_c,
         "fitted": low is not None and low.fit is not None,
+        "nights_fitted": analysis.nights_fitted,
     }
     if row["fitted"]:
         row |= {
@@ -96,14 +102,32 @@ for house_id in house_ids:
         }
     rows.append(row)
 results = pd.DataFrame(rows)
+small = results.nights_fitted.lt(MIN_FITTED_NIGHTS) & options.exclude_small_samples
+excluded = results.loc[small]
+results = results.loc[~small]
 fitted = results.loc[results.fitted]
 n = len(fitted)
 
 print(
     f"This summary covers the {len(results)} houses in this run of "
-    "`just thermostat-design-load all`. Each house's report follows, in house "
-    "order; the method is described in each report and in the README.\n"
+    "`just thermostat-design-load all`"
+    + (
+        f" that have at least {MIN_FITTED_NIGHTS} nights fitted"
+        if len(excluded)
+        else ""
+    )
+    + ". Each house's report follows, in house order; the method is described in "
+    "each report and in the README.\n"
 )
+print(f"**Options.** {options.describe()}\n")
+if len(excluded):
+    listed = ", ".join(
+        f"{row.house_id:05d} ({row.nights_fitted})" for row in excluded.itertuples()
+    )
+    print(
+        f"Excluded for fewer than {MIN_FITTED_NIGHTS} nights fitted (nights in "
+        f"parentheses): {listed}. Their reports follow without a design load.\n"
+    )
 if n < len(results):
     unfitted = ", ".join(f"{h:05d}" for h in results.loc[~results.fitted, "house_id"])
     print(f"The model could not be fitted for houses {unfitted}.\n")

@@ -5,7 +5,8 @@ The pipeline has five steps:
 1. ``utils.thermostat.load_house``: combine a house's thermostats and heating
    units into one 5-minute heat-supply series.
 2. ``nightly_averages``: cut one segment per night out of the series, inside
-   the house's night window, and average each segment into one point.
+   the house's night window, and average each segment into one point. With
+   ``exclude_anomalies``, the exclusion windows are left out first.
 3. ``balance_point``: split the nights at the indoor-outdoor temperature
    difference (ΔT) that minimizes the overall RMSE of a two-part model, a
    constant below and a straight line above, as the utility-bill notebook
@@ -16,7 +17,9 @@ The pipeline has five steps:
 5. ``predict_design_load``: extrapolate the fit to the design ΔT with a 95%
    prediction interval.
 
-``analyze_house`` runs steps 2-5 for each heat series.
+``analyze_house`` runs steps 2-5 for each heat series. ``RunOptions`` holds
+the options of ``just thermostat-design-load``; with ``--exclude-small-samples``,
+houses with fewer than ``MIN_FITTED_NIGHTS`` nights fitted get no design load.
 
 Each house's method, night window, and design temperatures are in
 ``data/metadata/design_load_settings.csv``:
@@ -33,6 +36,7 @@ Each house's method, night window, and design temperatures are in
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from typing import Literal
 
@@ -77,6 +81,8 @@ Method = Literal["setback", "constant_setpoint"]
 MIN_INTERVALS = {"setback": 60, "constant_setpoint": 36}
 # The balance-point split leaves at least this many nights to fit.
 MIN_NIGHTS_ABOVE = 3
+# With --exclude-small-samples, houses with fewer nights fitted are excluded.
+MIN_FITTED_NIGHTS = 30
 # House 00023's metered heater counts as on above 1 kW.
 METERED_ON_KW = 1.0
 # Columns a 5-minute interval needs to be used.
@@ -86,6 +92,43 @@ REQUIRED = [
     "indoor_temp_c",
     "outdoor_temp_c",
 ]
+
+
+@dataclass(frozen=True)
+class RunOptions:
+    """Options of ``just thermostat-design-load``.
+
+    The recipe passes them to the notebooks as environment variables set to
+    ``1``: ``--exclude-anomalies`` as ``EXCLUDE_ANOMALIES`` and
+    ``--exclude-small-samples`` as ``EXCLUDE_SMALL_SAMPLES``.
+    """
+
+    exclude_anomalies: bool = False
+    exclude_small_samples: bool = False
+
+    @classmethod
+    def from_env(cls) -> RunOptions:
+        return cls(
+            exclude_anomalies=os.environ.get("EXCLUDE_ANOMALIES") == "1",
+            exclude_small_samples=os.environ.get("EXCLUDE_SMALL_SAMPLES") == "1",
+        )
+
+    def describe(self) -> str:
+        """One sentence per option, for the reports."""
+        anomalies = (
+            "Exclusion windows are left out of the nightly averages "
+            "(`--exclude-anomalies`)."
+            if self.exclude_anomalies
+            else "Exclusion windows are kept (run without `--exclude-anomalies`)."
+        )
+        samples = (
+            f"Houses with fewer than {MIN_FITTED_NIGHTS} nights fitted are excluded "
+            "(`--exclude-small-samples`)."
+            if self.exclude_small_samples
+            else "Houses are fitted however few nights they have (run without "
+            "`--exclude-small-samples`)."
+        )
+        return f"{anomalies} {samples}"
 
 
 @dataclass(frozen=True)
@@ -173,19 +216,22 @@ def _night_segment(
     return first + int(turn_on[0]), first + int(turn_on[-1]) + 1
 
 
-def nightly_averages(data: pd.DataFrame, settings: DesignSettings) -> pd.DataFrame:
+def nightly_averages(
+    data: pd.DataFrame, settings: DesignSettings, exclude_anomalies: bool = False
+) -> pd.DataFrame:
     """One row per night in the record: its segment, averages, and length check.
 
-    Intervals without heat supplied, indoor, or outdoor temperature, or inside
-    an exclusion window, are left out first.
+    Intervals without heat supplied, indoor, or outdoor temperature, and with
+    ``exclude_anomalies`` those inside an exclusion window, are left out first.
     ``dropped`` is "too short" for nights under the method's minimum length
     and "" for complete nights, which go on to ``balance_point``.
     """
-    usable = data.loc[
-        data[REQUIRED].notna().all(axis=1)
-        & ~data["exclude_heat"].astype(bool)
-        & ~data["exclude_indoor"].astype(bool)
-    ]
+    keep = data[REQUIRED].notna().all(axis=1)
+    if exclude_anomalies:
+        keep &= ~data["exclude_heat"].astype(bool) & ~data["exclude_indoor"].astype(
+            bool
+        )
+    usable = data.loc[keep]
     share = runtime_share(usable).to_numpy()
     times = usable.index.to_numpy()
     start_offset, end_offset = (
@@ -503,18 +549,25 @@ class HouseAnalysis:
             return self.nightly
         return self.nightly.loc[self.nightly["dropped"].eq("")]
 
+    @property
+    def nights_fitted(self) -> int:
+        """Nights above the balance point; the fewest if the series differ."""
+        return min((r.split.n_above for r in self.series.values()), default=0)
+
 
 def analyze_house(
     data: pd.DataFrame,
     settings: DesignSettings,
     heat_series: dict[str, str],
+    exclude_anomalies: bool = False,
 ) -> HouseAnalysis:
     """Run steps 2-5 of the pipeline for each heat series.
 
     ``data`` is ``load_house(house_id).data``; ``heat_series`` maps a series
     name to its column, e.g. ``{"low fire": "heat_supplied_low_fire_kw", ...}``.
+    ``exclude_anomalies`` leaves the exclusion windows out of the nights.
     """
-    nightly = nightly_averages(data, settings)
+    nightly = nightly_averages(data, settings, exclude_anomalies)
     complete = nightly.loc[nightly["dropped"].eq("")] if not nightly.empty else nightly
     series = {}
     if len(complete):

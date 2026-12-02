@@ -132,6 +132,21 @@ share of houses whose design ΔT lies within their fitted nights
 `just thermostat-eda all` works the same way and writes
 `output/all_houses_eda.pdf`, without a summary.
 
+The design-load command takes two options after the house number or `all`:
+
+```sh
+just thermostat-design-load all --exclude-anomalies --exclude-small-samples
+```
+
+- `--exclude-anomalies` leaves the exclusion windows in
+  `data/metadata/design_load_settings.csv` out of the nightly averages.
+  Without it, they are kept.
+- `--exclude-small-samples` excludes houses with fewer than 30 nights fitted
+  (nights above the balance point). Their reports give no design load, and the
+  summary leaves them out of its results and lists them.
+
+Each report states which options it was run with.
+
 To explore one house's utility bills against thermostat temperatures:
 
 ```sh
@@ -185,7 +200,8 @@ A house with more than one window lists them separated by `;`, in the same
 order in all three exclusion columns. The evidence for each window is under
 "Time windows to exclude" in `data/anomalies.md`.
 `utils.thermostat.load_house()` flags these windows in its `exclude_heat` and
-`exclude_indoor` columns.
+`exclude_indoor` columns, and `just thermostat-design-load` leaves them out
+with `--exclude-anomalies`.
 
 ### `data/thermostat/house_<house_id>/`
 
@@ -381,9 +397,10 @@ re-executes the code, so new data show up without editing the notebooks.
 
 The thermostat and bill notebooks read the house number from the `HOUSE_ID`
 environment variable (set for you by `just thermostat-eda <id>`,
-`just thermostat-design-load <id>`, and `just bill-eda <id>`). The thermostat
-EDA shows each thermostat CSV on its own page; the design-load notebook
-combines them.
+`just thermostat-design-load <id>`, and `just bill-eda <id>`). The design-load
+notebooks read their options from `EXCLUDE_ANOMALIES` and
+`EXCLUDE_SMALL_SAMPLES` (`1` turns an option on). The thermostat EDA shows each
+thermostat CSV on its own page; the design-load notebook combines them.
 
 ### One series per house
 
@@ -435,8 +452,9 @@ there defines every column.
 averages, using the house's method, night window, and design temperatures in
 `data/metadata/design_load_settings.csv`:
 
-- **Nights.** Intervals missing heat, indoor, or outdoor temperature, or inside
-  an exclusion window, are left out. Then one segment is cut per night:
+- **Nights.** Intervals missing heat, indoor, or outdoor temperature are left
+  out, and with `--exclude-anomalies` so are intervals inside an exclusion
+  window. Then one segment is cut per night:
   - **Setback houses:** from the first interval at or after the window start
     with the heater off, to the first interval after the window end. Nights
     under 60 intervals (5 h) are dropped.
@@ -458,6 +476,9 @@ averages, using the house's method, night window, and design temperatures in
   (`t(0.975, n − 2) × sqrt(MSE × (1 + 1/n + (ΔT − mean)² / Sxx))`).
 - **Both series.** The fit is run on the low-fire and the high-fire heat
   series.
+- **Small samples.** With `--exclude-small-samples`, a house with fewer than 30
+  nights fitted (`MIN_FITTED_NIGHTS` in `utils/design_load.py`) gets no design
+  load.
 
 ## For contributors
 
@@ -486,7 +507,7 @@ something, run it again to confirm the tree is clean.
 
 | Path                       | Purpose                                                                                                                              |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `data/metadata/`           | Homeowner survey responses, elevation, and exclusion windows.                                                                        |
+| `data/metadata/`           | Homeowner survey responses and per-house design-load settings.                                                                       |
 | `data/equipment/`          | Heating equipment specs per house and thermostat.                                                                                    |
 | `data/thermostat/`         | Per-house thermostat CSVs, one folder per `house_id`.                                                                                |
 | `data/utility_bill/`       | Per-house gas-bill CSVs, one folder per `house_id`.                                                                                  |
