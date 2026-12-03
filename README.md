@@ -197,14 +197,16 @@ One row per house: how its nightly data are extracted for the design-load fit,
 the design condition the fit is extrapolated to, and any time windows to leave
 out of analysis.
 
-| Column                                          | Meaning                                                                                                                                                                                |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `house_id`                                      | Zero-padded five-digit house ID                                                                                                                                                        |
-| `method`                                        | `setback` (the house lowers its setpoint at night; 60 houses) or `constant_setpoint` (it doesn't; 14 houses, including the metered house 00023)                                        |
-| `window_start`, `window_end`                    | The night window, local time (`HH:MM`), set per house to cover its night schedule. A window that ends earlier in the day than it starts runs past midnight                             |
-| `design_indoor_temp_f`, `design_outdoor_temp_f` | Design condition the fit is extrapolated to, °F                                                                                                                                        |
-| `exclusion_start`, `exclusion_end`              | Time windows to leave out of analysis, local time (`YYYY-MM-DD HH:MM`). `exclusion_start` is the first reading to drop, `exclusion_end` the first to keep. Empty if the house has none |
-| `exclusion_reason`                              | `heating_failure` (heat was called but little arrived, so heat supplied is overstated) or `indoor_unrepresentative` (indoor reading not valid)                                         |
+| Column                             | Meaning                                                                                                                                                                                                               |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `house_id`                         | Zero-padded five-digit house ID                                                                                                                                                                                       |
+| `method`                           | `setback` (the house lowers its setpoint at night; 60 houses) or `constant_setpoint` (it doesn't; 14 houses, including the metered house 00023)                                                                       |
+| `window_start`, `window_end`       | The night window, local time (`HH:MM`), set per house to cover its night schedule. A window that ends earlier in the day than it starts runs past midnight                                                            |
+| `design_indoor_temp_f`             | Indoor design temperature, °F: 70 °F, the Manual J heating value                                                                                                                                                      |
+| `design_outdoor_temp_f`            | Outdoor design temperature, °F: the Manual J Table 1A 99% heating dry-bulb temperature of the station in `design_outdoor_station`                                                                                     |
+| `design_outdoor_station`           | Manual J Table 1A weather station in or near the house's city, as `State: Station` (Table 1A state heading and station name as printed). Source and station values: `context/sources/manual_j_design_temperatures.md` |
+| `exclusion_start`, `exclusion_end` | Time windows to leave out of analysis, local time (`YYYY-MM-DD HH:MM`). `exclusion_start` is the first reading to drop, `exclusion_end` the first to keep. Empty if the house has none                                |
+| `exclusion_reason`                 | `heating_failure` (heat was called but little arrived, so heat supplied is overstated) or `indoor_unrepresentative` (indoor reading not valid)                                                                        |
 
 A house with more than one window lists them separated by `;`, in the same
 order in all three exclusion columns. The evidence for each window is under
@@ -525,7 +527,7 @@ something, run it again to confirm the tree is clean.
 | `data/thermostat/`         | Per-house thermostat CSVs, one folder per `house_id`.                                                                                |
 | `data/utility_bill/`       | Per-house gas-bill CSVs, one folder per `house_id`.                                                                                  |
 | `data/weather/thermostat/` | Hourly ERA5 weather per house, one file per `house_id`.                                                                              |
-| `context/`                 | Research notes with sources: equipment specs, altitude rules.                                                                        |
+| `context/`                 | Research notes with sources: equipment specs, altitude rules, and Manual J design temperatures (`context/sources/`).                 |
 | `utils/`                   | Python helpers for the notebooks (loading and combining data, altitude derate, merging report PDFs).                                 |
 | `notebooks/`               | Quarto notebooks.                                                                                                                    |
 | `output/`                  | Built reports. Not committed.                                                                                                        |
