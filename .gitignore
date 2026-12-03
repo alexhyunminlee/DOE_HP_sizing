@@ -13,3 +13,5 @@ dev/
 /.quarto/
 
 .claude/skills/
+
+**/*.quarto_ipynb
