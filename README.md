@@ -377,6 +377,7 @@ period. The columns:
 | Column                                                        | Meaning                                                   |
 | ------------------------------------------------------------- | --------------------------------------------------------- |
 | `start_date`, `end_date`                                      | Inclusive first and last local calendar day of the period |
+| `date_raw`                                                    | Source row's date, in houses with periods placed by fit   |
 | `consumption_therms`, `consumption_ccf`, or `consumption_mcf` | Billed use in the original unit                           |
 | `consumption_propane_gallons`                                 | House 00059 only: propane used, in gallons (see below)    |
 | `consumption_btu`                                             | The same use converted to BTU                             |
@@ -393,6 +394,13 @@ percentage point filled). See `data/anomalies.md`.
 
 House 00075's source gives one value per month: average use per day, in ccf.
 Its `consumption_ccf` is that value times the number of days in the period.
+
+The sources of houses 00013, 00030, 00045, 00048, 00050, 00051, 00052, 00054,
+00056, 00060, 00070, and 00075 give no meter-read date: each row has a month
+label or a bill date. Their periods are the placement of the billed use that
+best fits the house's thermostat-modelled furnace input, or its heating degree
+days where the thermostat covers three periods or fewer.
+`context/bill_periods.md` gives the fits and each house's periods.
 
 ### `data/weather/thermostat/` and `data/weather/utility_bill/`
 
@@ -560,7 +568,7 @@ something, run it again to confirm the tree is clean.
 | `data/utility_bill/`         | Per-house gas-bill CSVs, one folder per `house_id`.                                                                                  |
 | `data/weather/thermostat/`   | Hourly ERA5 weather per house, one file per `house_id`.                                                                              |
 | `data/weather/utility_bill/` | Hourly ERA5 weather over each house's billing periods, one file per `house_id`.                                                      |
-| `context/`                   | Research notes with sources: equipment specs, altitude rules, and Manual J design temperatures (`context/sources/`).                 |
+| `context/`                   | Research notes with sources: equipment specs, altitude rules, bill periods, and Manual J design temperatures (`context/sources/`).   |
 | `utils/`                     | Python helpers for the notebooks (loading and combining data, altitude derate, time-zone checks, merging report PDFs).               |
 | `notebooks/`                 | Quarto notebooks.                                                                                                                    |
 | `output/`                    | Built reports. Not committed.                                                                                                        |
