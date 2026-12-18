@@ -374,13 +374,14 @@ One folder per house, same `house_id` as the thermostat folders. Each folder
 holds that house's gas-bill CSV as `data.csv`, with one row per billing
 period. The columns:
 
-| Column                                                        | Meaning                                                   |
-| ------------------------------------------------------------- | --------------------------------------------------------- |
-| `start_date`, `end_date`                                      | Inclusive first and last local calendar day of the period |
-| `date_raw`                                                    | Source row's date, in houses with periods placed by fit   |
-| `consumption_therms`, `consumption_ccf`, or `consumption_mcf` | Billed use in the original unit                           |
-| `consumption_propane_gallons`                                 | House 00059 only: propane used, in gallons (see below)    |
-| `consumption_btu`                                             | The same use converted to BTU                             |
+| Column                                                        | Meaning                                                                 |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `start_date`, `end_date`                                      | Inclusive first and last local calendar day of the period               |
+| `date_raw`                                                    | Source row's date, in houses with periods placed by fit                 |
+| `usage_raw`                                                   | Source row's use, without a unit, in houses whose source states no unit |
+| `consumption_therms`, `consumption_ccf`, or `consumption_mcf` | Billed use in the original unit                                         |
+| `consumption_propane_gallons`                                 | House 00059 only: propane used, in gallons (see below)                  |
+| `consumption_btu`                                             | The same use converted to BTU                                           |
 
 BTU per unit: therms 100,000; ccf 103,700; mcf 1,037,000; propane gallons
 91,452 (EIA heat content of propane).
@@ -394,6 +395,13 @@ percentage point filled). See `data/anomalies.md`.
 
 House 00075's source gives one value per month: average use per day, in ccf.
 Its `consumption_ccf` is that value times the number of days in the period.
+
+The sources of houses 00004, 00008, 00011, 00033, 00036, 00047, 00053, 00055,
+00065, 00070, and 00075 don't state the unit of billed use (house 00075's
+`CCf` is a daily average). In those houses the unit of `consumption_<unit>` is
+inferred and `usage_raw` holds the use as the source gives it (house 00065:
+the sum of the source's daily values over the period).
+`context/bill_units.md` gives the basis for each house's unit.
 
 The sources of houses 00013, 00030, 00045, 00048, 00050, 00051, 00052, 00054,
 00056, 00060, 00070, and 00075 give no meter-read date: each row has a month
@@ -560,21 +568,21 @@ something, run it again to confirm the tree is clean.
 
 ### Layout
 
-| Path                         | Purpose                                                                                                                              |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `data/metadata/`             | Homeowner survey responses and per-house design-load settings.                                                                       |
-| `data/equipment/`            | Heating equipment specs per house and thermostat.                                                                                    |
-| `data/thermostat/`           | Per-house thermostat CSVs, one folder per `house_id`.                                                                                |
-| `data/utility_bill/`         | Per-house gas-bill CSVs, one folder per `house_id`.                                                                                  |
-| `data/weather/thermostat/`   | Hourly ERA5 weather per house, one file per `house_id`.                                                                              |
-| `data/weather/utility_bill/` | Hourly ERA5 weather over each house's billing periods, one file per `house_id`.                                                      |
-| `context/`                   | Research notes with sources: equipment specs, altitude rules, bill periods, and Manual J design temperatures (`context/sources/`).   |
-| `utils/`                     | Python helpers for the notebooks (loading and combining data, altitude derate, time-zone checks, merging report PDFs).               |
-| `notebooks/`                 | Quarto notebooks.                                                                                                                    |
-| `output/`                    | Built reports. Not committed.                                                                                                        |
-| `Justfile`                   | The `just` commands listed above.                                                                                                    |
-| `style/`                     | The figure standard (`FIGURE_STYLE.md`, implemented in `utils/style.py`) and TeX Gyre Termes, the font used in every PDF and figure. |
-| `pyproject.toml`             | Python version and dependencies, including Quarto.                                                                                   |
-| `uv.lock`                    | Exact dependency versions. Commit changes to it.                                                                                     |
-| `_quarto.yml`                | Quarto project settings.                                                                                                             |
-| `.pre-commit-config.yaml`    | Formatting and lint hooks run by `just check` and on commit.                                                                         |
+| Path                         | Purpose                                                                                                                                        |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `data/metadata/`             | Homeowner survey responses and per-house design-load settings.                                                                                 |
+| `data/equipment/`            | Heating equipment specs per house and thermostat.                                                                                              |
+| `data/thermostat/`           | Per-house thermostat CSVs, one folder per `house_id`.                                                                                          |
+| `data/utility_bill/`         | Per-house gas-bill CSVs, one folder per `house_id`.                                                                                            |
+| `data/weather/thermostat/`   | Hourly ERA5 weather per house, one file per `house_id`.                                                                                        |
+| `data/weather/utility_bill/` | Hourly ERA5 weather over each house's billing periods, one file per `house_id`.                                                                |
+| `context/`                   | Research notes with sources: equipment specs, altitude rules, bill periods, bill units, and Manual J design temperatures (`context/sources/`). |
+| `utils/`                     | Python helpers for the notebooks (loading and combining data, altitude derate, time-zone checks, merging report PDFs).                         |
+| `notebooks/`                 | Quarto notebooks.                                                                                                                              |
+| `output/`                    | Built reports. Not committed.                                                                                                                  |
+| `Justfile`                   | The `just` commands listed above.                                                                                                              |
+| `style/`                     | The figure standard (`FIGURE_STYLE.md`, implemented in `utils/style.py`) and TeX Gyre Termes, the font used in every PDF and figure.           |
+| `pyproject.toml`             | Python version and dependencies, including Quarto.                                                                                             |
+| `uv.lock`                    | Exact dependency versions. Commit changes to it.                                                                                               |
+| `_quarto.yml`                | Quarto project settings.                                                                                                                       |
+| `.pre-commit-config.yaml`    | Formatting and lint hooks run by `just check` and on commit.                                                                                   |

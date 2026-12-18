@@ -332,10 +332,6 @@ from the regression. The pattern is the same.
   for 20 s after the on-delay at every start, whatever stage is called.
   `equipment.csv` has `high_fire_start_secs` 20.
 
-### House 6
-
-- One 31-day gap.
-
 ### House 7
 
 - **`indoor_temp_f` may average sensors that aren't in the file.** The house
