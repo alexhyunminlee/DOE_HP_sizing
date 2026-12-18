@@ -112,33 +112,39 @@ def utility_bill_dir(house_id: int) -> Path:
 
 def utility_bill_csv_files(house_id: int) -> list[Path]:
     return sorted(
-        path
-        for path in utility_bill_dir(house_id).glob("*.csv")
-        if path.is_file() and path.name != "weather_data.csv"
+        path for path in utility_bill_dir(house_id).glob("*.csv") if path.is_file()
     )
 
 
-def weather_data_path(house_id: int) -> Path:
-    return utility_bill_dir(house_id) / "weather_data.csv"
+def bill_weather_path(house_id: int) -> Path:
+    return (
+        project_root()
+        / "data"
+        / "weather"
+        / "utility_bill"
+        / f"house_{house_id:05d}.csv"
+    )
 
 
-def load_weather(house_id: int) -> pd.Series:
-    """Hourly outdoor temperature (°C) from ``weather_data.csv``.
+def load_bill_weather(house_id: int) -> pd.Series:
+    """Hourly outdoor temperature (°C) from ``data/weather/utility_bill/house_#####.csv``.
 
-    The first column is the timestamp; outdoor temperature is
-    ``temperature (degC)``.
+    Indexed by local timestamp, with daylight saving; both copies of the
+    November fall-back hour are kept.
     """
-    path = weather_data_path(house_id)
+    path = bill_weather_path(house_id)
     if not path.is_file():
         message = f"No weather file at {path}"
         raise FileNotFoundError(message)
-    weather = pd.read_csv(path)
-    if "temperature (degC)" not in weather.columns:
-        message = f"{path.name} has no 'temperature (degC)' column."
-        raise ValueError(message)
-    index = pd.to_datetime(weather.iloc[:, 0], format="mixed")
-    outdoor = pd.to_numeric(weather["temperature (degC)"], errors="coerce")
-    series = pd.Series(outdoor.to_numpy(), index=index, name="outdoor_temp_c")
+    weather = pd.read_csv(
+        path, usecols=["timestamp", "outdoor_temp_c"], parse_dates=["timestamp"]
+    )
+    outdoor = pd.to_numeric(weather["outdoor_temp_c"], errors="coerce")
+    series = pd.Series(
+        outdoor.to_numpy(),
+        index=pd.DatetimeIndex(weather.timestamp),
+        name="outdoor_temp_c",
+    )
     return series.dropna().sort_index()
 
 

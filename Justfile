@@ -144,6 +144,10 @@ _render-bill house_id notebook:
     echo ""
     echo "Done. The report is at: output/$house/${house}_bill_{{ notebook }}.pdf"
 
+# List thermostat and weather files that don't follow the house's local clock (timezone in data/metadata/survey.csv). Usage: just check-clocks, or just check-clocks 64
+check-clocks *house_ids: setup
+    uv run --locked python -m utils.clock {{ house_ids }}
+
 # Run code quality tools
 check: setup
     echo "🚀 Checking lock file consistency with 'pyproject.toml'"

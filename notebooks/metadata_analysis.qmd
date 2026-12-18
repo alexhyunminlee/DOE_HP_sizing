@@ -44,7 +44,7 @@ for start in starts:
     break
 
 from utils.design_load import load_design_load_settings
-from utils.equipment import load_equipment
+from utils.equipment import FUEL_FIRED_HEATING_TYPES, load_equipment
 from utils.metadata import house_rated_output_btuh, plot_output_vs_floor_area
 from utils.style import apply_style, plot_counts, plot_histogram
 from utils.utils import load_survey, markdown_table
@@ -149,7 +149,7 @@ print()
 print("```{=typst}\n#pagebreak()\n```\n")
 print("## Heating equipment\n")
 units = equipment.drop_duplicates(["house_id", "equipment_id"])
-gas = units.loc[units.heating_type.eq("natural_gas_furnace")]
+gas = units.loc[units.heating_type.isin(FUEL_FIRED_HEATING_TYPES)]
 electric = units.loc[units.heating_type.eq("electric_resistance")]
 thermostats = equipment.groupby("house_id").thermostat_id.nunique().value_counts()
 units_per_house = units.groupby("house_id").size().value_counts()
@@ -164,6 +164,12 @@ electric_text = (
     else ""
 )
 packaged = int(gas.equipment_type.eq("packaged_gas_electric").sum())
+propane_houses = ", ".join(
+    f"{h:05d}" for h in gas.loc[gas.heating_type.eq("propane_furnace"), "house_id"]
+)
+propane_text = (
+    f" The furnace in house {propane_houses} burns propane." if propane_houses else ""
+)
 print(
     f"The equipment file lists {len(units)} heating units in "
     f"{equipment.house_id.nunique()} houses. Thermostats per house: "
@@ -171,7 +177,7 @@ print(
     "Units per house: "
     f"{count_text(units_per_house.sort_index().rename(lambda n: str(n)), 'houses')}."
     f"{electric_text} The other {len(gas)} units are gas furnaces, {packaged} of "
-    "them packaged gas-electric units.\n"
+    f"them packaged gas-electric units.{propane_text}\n"
 )
 
 stage_labels = {"1": "Single-stage", "2": "Two-stage", "modulating": "Modulating"}

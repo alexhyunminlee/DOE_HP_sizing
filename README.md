@@ -174,10 +174,24 @@ All data are plain CSVs in `data/`. Known equipment and data anomalies are
 recorded house by house in [`data/anomalies.md`](data/anomalies.md). Read a
 house's entry before analyzing it.
 
+Every timestamp and date in `data/` is local clock time with daylight saving
+in the house's time zone (`timezone` in `data/metadata/survey.csv`). To list
+the thermostat and weather files that don't follow it:
+
+```sh
+just check-clocks        # every house
+just check-clocks 64     # one house
+```
+
+For each daylight-saving change inside a record, it reports readings in the
+skipped spring hour and a fall hour that isn't repeated. For hourly weather, it
+reports a change in the time of the daily solar-radiation midpoint between the
+daylight-saving season and winter (`utils/clock.py`).
+
 ### `data/metadata/survey.csv`
 
-One row per house (75 houses) with the homeowner survey responses and the
-elevation of each house's city. The `house_id` is a zero-padded five-digit
+One row per house (75 houses) with the homeowner survey responses, the
+elevation of each house's city, and its time zone. The `house_id` is a zero-padded five-digit
 string (for example `00001`) and is the key that links to the thermostat
 folders below. Columns from the survey are prefixed `survey.`:
 
@@ -186,6 +200,7 @@ folders below. Columns from the survey are prefixed `survey.`:
 | `house_id`                           | Zero-padded five-digit house ID                                                                                                                                                 |
 | `survey.city`, `survey.state`        | Location of the house                                                                                                                                                           |
 | `elevation_ft`                       | Elevation of the city in `survey.city` and `survey.state`, ft, from GeoNames (Open-Meteo geocoding API). Used to adjust furnace output for altitude (see `utils/equipment.py`). |
+| `timezone`                           | IANA time zone of the house's location, for example `America/Chicago`                                                                                                           |
 | `survey.conditioned_floor_area_sqft` | Conditioned floor area reported by the homeowner, ft²                                                                                                                           |
 | `survey.original_construction_year`  | Year the house was built                                                                                                                                                        |
 | `survey.n_floors`                    | Number of floors (`1`, `1.5`, `2`, or `3`)                                                                                                                                      |
@@ -238,7 +253,7 @@ from ecobee.
 Timing, per ecobee:
 
 - Times are thermostat time, the house's local time, with daylight saving
-  applied.
+  applied (`timezone` in `data/metadata/survey.csv`).
 - Each row is a 5-minute interval, and a reading is "the value at the start of
   the interval and is not an average".
 - Runtime columns (`*_sec`) are seconds of operation during the interval, from
@@ -340,7 +355,7 @@ and the manufacturer's rated (sea-level) values.
 | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `house_id`, `thermostat_id`                 | House number and thermostat number (`data_thermostat_<n>.csv`)                                                                     |
 | `equipment_id`                              | Heating unit number within the house                                                                                               |
-| `heating_type`                              | `natural_gas_furnace` or `electric_resistance`                                                                                     |
+| `heating_type`                              | `natural_gas_furnace`, `propane_furnace` (house 00059), or `electric_resistance`                                                   |
 | `equipment_type`                            | `gas_furnace` or `packaged_gas_electric` (a rooftop or ground unit with gas heat and air conditioning)                             |
 | `manufacturer`, `model_number`              | Brand and model number                                                                                                             |
 | `furnace_stages`                            | `1`, `2`, or `modulating`                                                                                                          |
@@ -357,22 +372,39 @@ heating stage. `data/anomalies.md` lists them.
 
 One folder per house, same `house_id` as the thermostat folders. Each folder
 holds that house's gas-bill CSV as `data.csv`, with one row per billing
-period, and hourly outdoor weather as `weather_data.csv` (ERA5
-`temperature (degC)`, wind speed, solar radiation, and more, in local time
-with daylight saving). The bill columns:
+period. The columns:
 
-| Column                                    | Meaning                                    |
-| ----------------------------------------- | ------------------------------------------ |
-| `start_date`, `end_date`                  | Inclusive first and last day of the period |
-| `consumption_therms` or `consumption_ccf` | Billed use in the original unit            |
-| `consumption_btu`                         | The same use converted to BTU              |
+| Column                                                        | Meaning                                                   |
+| ------------------------------------------------------------- | --------------------------------------------------------- |
+| `start_date`, `end_date`                                      | Inclusive first and last local calendar day of the period |
+| `consumption_therms`, `consumption_ccf`, or `consumption_mcf` | Billed use in the original unit                           |
+| `consumption_propane_gallons`                                 | House 00059 only: propane used, in gallons (see below)    |
+| `consumption_btu`                                             | The same use converted to BTU                             |
 
-### `data/weather/thermostat/house_<house_id>.csv`
+BTU per unit: therms 100,000; ccf 103,700; mcf 1,037,000; propane gallons
+91,452 (EIA heat content of propane).
+
+House 00059 heats with propane, delivered to a tank. Each row runs from the
+day after one delivery to the next delivery. `consumption_propane_gallons` is
+the previous delivery's ending tank-gauge percentage minus this delivery's
+beginning percentage, times 5.2914 gallons per percentage point (the mean,
+over the 22 deliveries in the source records, of gallons delivered per
+percentage point filled). See `data/anomalies.md`.
+
+House 00075's source gives one value per month: average use per day, in ccf.
+Its `consumption_ccf` is that value times the number of days in the period.
+
+### `data/weather/thermostat/` and `data/weather/utility_bill/`
 
 Hourly ERA5 reanalysis weather (from the Oikolab weather API) at each house's
-location, one file per house, covering roughly that house's thermostat record.
-Every house with thermostat data has a file (all but 00074). The files contain
-no location information.
+location, one file per house, named `house_<house_id>.csv`:
+
+- `data/weather/thermostat/` covers roughly the house's thermostat record.
+  Every house with thermostat data has a file (all but 00074).
+- `data/weather/utility_bill/` covers the house's billing periods. Every house
+  with a `data/utility_bill/` folder has a file.
+
+Both folders have the same columns. The files contain no location information.
 
 | Column                                                              | Unit       | Meaning                                                                                                                                                            |
 | ------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -384,15 +416,14 @@ no location information.
 | `solar_radiation_w_m2`                                              | W/m²       | Surface solar radiation                                                                                                                                            |
 | `soil_temp_level_1_c`, `soil_temp_level_2_c`, `soil_temp_level_3_c` | °C         | Soil temperature in ERA5's top three soil layers (0–7, 7–28, and 28–100 cm deep)                                                                                   |
 
-Each file's temperature tracks its house's ecobee outdoor temperature closely
-(hourly correlation 0.96 or more, median 0.99), with no time shift.
+Each `data/weather/thermostat/` file's temperature tracks its house's ecobee
+outdoor temperature closely (hourly correlation 0.96 or more, median 0.99),
+with no time shift.
 
-- **Partial coverage:** houses 00005, 00027, and 00073 cover about 20% of the
-  thermostat record (one of two winters), 00032 and 00063 about 75%, and 00043
-  93%. House 00002's file has many short gaps.
-
-The `weather_data.csv` files under `data/utility_bill/` (houses 00001–00005)
-are the same kind of ERA5 data, used by the bill notebook.
+- **Partial coverage:** in `data/weather/thermostat/`, houses 00005, 00027,
+  and 00073 cover about 20% of the thermostat record (one of two winters),
+  00032 and 00063 about 75%, and 00043 93%. House 00002's file has many short
+  gaps.
 
 ## Notebooks
 
@@ -406,7 +437,7 @@ re-executes the code, so new data show up without editing the notebooks.
 | `notebooks/thermostat/design_load.qmd`         | Heating design load for one house. Combines all of the house's thermostats and heating units into one 5-minute series and checks it (equipment, indoor reading, how the data were combined, the two heat-supply series, the coldest four days), extracts one segment per night, fits the 1R1C model to the nightly averages, and extrapolates to the design condition with a 95% prediction interval, for each heat-supply series (see below). |
 | `notebooks/thermostat/design_load_summary.qmd` | Summary of the houses in one `just thermostat-design-load all` run, placed first in the combined PDF: R² histogram, interpolated and extrapolated houses, and results by house.                                                                                                                                                                                                                                                                |
 | `notebooks/metadata_analysis.qmd`              | Metadata of all houses: histograms of conditioned floor area, construction year, elevation, rated heating output, AFUE, and design outdoor temperature; bar charts of floors and furnace staging; houses per state; rated heating output against floor area.                                                                                                                                                                                   |
-| `notebooks/bill/eda.qmd`                       | Utility-bill exploration for one house. Joins each billing period to the mean thermostat indoor temperature (or 70 °F if `data_thermostat_1.csv` is missing) and ERA5 outdoor `temperature (degC)` from `weather_data.csv`, finds the $\Delta T$ threshold that splits baseload from heating months, and plots monthly average heat supply against $\Delta T$.                                                                                 |
+| `notebooks/bill/eda.qmd`                       | Utility-bill exploration for one house. Joins each billing period to the mean thermostat indoor temperature (or 70 °F if `data_thermostat_1.csv` is missing) and ERA5 `outdoor_temp_c` from `data/weather/utility_bill/`, finds the $\Delta T$ threshold that splits baseload from heating months, and plots monthly average heat supply against $\Delta T$.                                                                                   |
 
 The per-house thermostat and bill notebooks read the house number from the
 `HOUSE_ID` environment variable (set for you by `just thermostat-eda <id>`,
@@ -506,6 +537,7 @@ are the only ones meant for people viewing results.
 | `just render-one <file.qmd>` | Build one notebook                                                     |
 | `just preview`               | Live preview that rebuilds when a notebook changes                     |
 | `just check`                 | Format and lint everything (also runs on `git commit`)                 |
+| `just check-clocks [house]`  | List thermostat and weather files that don't follow the local clock    |
 | `just clean`                 | Delete built reports and caches                                        |
 
 `just render` builds the notebooks listed under `render` in `_quarto.yml`
@@ -520,20 +552,21 @@ something, run it again to confirm the tree is clean.
 
 ### Layout
 
-| Path                       | Purpose                                                                                                                              |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `data/metadata/`           | Homeowner survey responses and per-house design-load settings.                                                                       |
-| `data/equipment/`          | Heating equipment specs per house and thermostat.                                                                                    |
-| `data/thermostat/`         | Per-house thermostat CSVs, one folder per `house_id`.                                                                                |
-| `data/utility_bill/`       | Per-house gas-bill CSVs, one folder per `house_id`.                                                                                  |
-| `data/weather/thermostat/` | Hourly ERA5 weather per house, one file per `house_id`.                                                                              |
-| `context/`                 | Research notes with sources: equipment specs, altitude rules, and Manual J design temperatures (`context/sources/`).                 |
-| `utils/`                   | Python helpers for the notebooks (loading and combining data, altitude derate, merging report PDFs).                                 |
-| `notebooks/`               | Quarto notebooks.                                                                                                                    |
-| `output/`                  | Built reports. Not committed.                                                                                                        |
-| `Justfile`                 | The `just` commands listed above.                                                                                                    |
-| `style/`                   | The figure standard (`FIGURE_STYLE.md`, implemented in `utils/style.py`) and TeX Gyre Termes, the font used in every PDF and figure. |
-| `pyproject.toml`           | Python version and dependencies, including Quarto.                                                                                   |
-| `uv.lock`                  | Exact dependency versions. Commit changes to it.                                                                                     |
-| `_quarto.yml`              | Quarto project settings.                                                                                                             |
-| `.pre-commit-config.yaml`  | Formatting and lint hooks run by `just check` and on commit.                                                                         |
+| Path                         | Purpose                                                                                                                              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `data/metadata/`             | Homeowner survey responses and per-house design-load settings.                                                                       |
+| `data/equipment/`            | Heating equipment specs per house and thermostat.                                                                                    |
+| `data/thermostat/`           | Per-house thermostat CSVs, one folder per `house_id`.                                                                                |
+| `data/utility_bill/`         | Per-house gas-bill CSVs, one folder per `house_id`.                                                                                  |
+| `data/weather/thermostat/`   | Hourly ERA5 weather per house, one file per `house_id`.                                                                              |
+| `data/weather/utility_bill/` | Hourly ERA5 weather over each house's billing periods, one file per `house_id`.                                                      |
+| `context/`                   | Research notes with sources: equipment specs, altitude rules, and Manual J design temperatures (`context/sources/`).                 |
+| `utils/`                     | Python helpers for the notebooks (loading and combining data, altitude derate, time-zone checks, merging report PDFs).               |
+| `notebooks/`                 | Quarto notebooks.                                                                                                                    |
+| `output/`                    | Built reports. Not committed.                                                                                                        |
+| `Justfile`                   | The `just` commands listed above.                                                                                                    |
+| `style/`                     | The figure standard (`FIGURE_STYLE.md`, implemented in `utils/style.py`) and TeX Gyre Termes, the font used in every PDF and figure. |
+| `pyproject.toml`             | Python version and dependencies, including Quarto.                                                                                   |
+| `uv.lock`                    | Exact dependency versions. Commit changes to it.                                                                                     |
+| `_quarto.yml`                | Quarto project settings.                                                                                                             |
+| `.pre-commit-config.yaml`    | Formatting and lint hooks run by `just check` and on commit.                                                                         |

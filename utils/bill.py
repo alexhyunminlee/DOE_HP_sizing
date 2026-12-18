@@ -28,8 +28,8 @@ from utils.utils import (
     BTUH_TO_KW,
     celsius_to_fahrenheit,
     fahrenheit_to_celsius,
+    load_bill_weather,
     load_utility_bill,
-    load_weather,
     thermostat_dir,
 )
 
@@ -81,8 +81,8 @@ def indoor_temperature_note(fit: ThresholdFit) -> str:
             f"({fit.indoor_temp_c:.1f} °C)."
         )
     return (
-        f"{indoor_source} Outdoor temperature is `temperature (degC)` in "
-        "`weather_data.csv`.\n"
+        f"{indoor_source} Outdoor temperature is `outdoor_temp_c` in the "
+        "house's file in `data/weather/utility_bill/`.\n"
     )
 
 
@@ -93,7 +93,7 @@ def bill_period_features(
 
     Indoor temperature is a single value: the mean of thermostat
     ``data_thermostat_1.csv``, or 70 °F if that file is missing. Outdoor temperature is
-    ``temperature (degC)`` from ``weather_data.csv``. ``HeatSupply`` is billed
+    ``outdoor_temp_c`` from ``data/weather/utility_bill/``. ``HeatSupply`` is billed
     energy in BTU. ``deltaTemp`` is the indoor-outdoor temperature difference
     times billed hours, so dividing both by ``TotalHours`` recovers average kW
     and average ΔT, as in ``dev/BillPreprocess.py``.
@@ -121,7 +121,7 @@ def bill_period_features(
             }
         )
     if not rows:
-        message = "No billing periods overlap weather_data.csv."
+        message = "No billing periods overlap the house's bill weather file."
         raise ValueError(message)
     return pd.DataFrame(rows)
 
@@ -246,6 +246,6 @@ def load_bill_threshold_fit(bill_path: Path, house_id: int) -> ThresholdFit:
     """Read one bill CSV, join indoor and weather temperatures, and fit the split."""
     bill = load_utility_bill(bill_path)
     indoor_c, from_thermostat = mean_indoor_temperature(house_id)
-    outdoor = load_weather(house_id)
+    outdoor = load_bill_weather(house_id)
     periods = bill_period_features(bill, indoor_c, outdoor)
     return find_optimal_threshold(periods, indoor_c, from_thermostat)

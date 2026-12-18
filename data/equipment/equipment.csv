@@ -64,7 +64,7 @@ house_id,thermostat_id,equipment_id,heating_type,equipment_type,manufacturer,mod
 56,1,1,natural_gas_furnace,gas_furnace,Rheem,80PS10EDR01,1,100000,80000,,,0.8,33,
 57,1,1,natural_gas_furnace,gas_furnace,Rheem,80PS10ECR01,1,100000,80000,,,0.8,33,
 58,1,1,natural_gas_furnace,gas_furnace,Payne,PG95XAT42060BAAA,2,39000,38000,60000,58000,0.96,35,
-59,1,1,natural_gas_furnace,gas_furnace,Rheem,R92PA1151524M8A,1,112000,104160,,,0.92,33,
+59,1,1,propane_furnace,gas_furnace,Rheem,R92PA1151524M8A,1,112000,104160,,,0.92,33,
 60,1,1,natural_gas_furnace,gas_furnace,Trane,TUC080C942B7,1,80000,74000,,,0.921,20,
 61,1,1,natural_gas_furnace,gas_furnace,Lennox,EL195DF070P48B-01,1,66000,64000,,,0.95,38,
 62,1,1,natural_gas_furnace,gas_furnace,Carrier,59SC2C060S17--16,1,60000,56000,,,0.921,35,

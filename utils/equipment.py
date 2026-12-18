@@ -22,6 +22,9 @@ from utils.utils import load_survey, project_root
 
 RATED_UP_TO_FT = 2000.0
 
+# ``heating_type`` values that burn gas and get an altitude rule.
+FUEL_FIRED_HEATING_TYPES = ("natural_gas_furnace", "propane_furnace")
+
 Method = Literal["linear", "natural", "manifold"]
 
 
@@ -237,7 +240,7 @@ def load_equipment() -> pd.DataFrame:
     path = project_root() / "data" / "equipment" / "equipment.csv"
     equipment = pd.read_csv(path)
     equipment["elevation_ft"] = equipment.house_id.map(load_elevation())
-    gas = equipment.heating_type.eq("natural_gas_furnace")
+    gas = equipment.heating_type.isin(FUEL_FIRED_HEATING_TYPES)
     equipment["derate_rule"] = pd.Series(pd.NA, index=equipment.index, dtype="string")
     equipment["derate_factor"] = float("nan")
     for i, row in equipment[gas].iterrows():

@@ -33,9 +33,6 @@ handle them. Read a house's entry before analyzing it.
   whether the furnace was replaced, repaired, or rewired. Whole-day runtime doesn't
   support stage 2 delivering 93,000 BTU/h against 60,000 on stage 1. See the
   entry.
-- **Fuel:** one house heats with propane, but which one is unknown. Every
-  furnace is recorded as `natural_gas_furnace`. The utility bill data may
-  settle it.
 
 ## Applies to every house
 
@@ -565,6 +562,21 @@ from the regression. The pattern is the same.
   stage 2 column). The furnace or its controls pick the stage, so runtime
   can't be split between low and high fire. Heat delivered is between 38,000
   and 58,000 BTU/h of runtime.
+
+### House 59
+
+- **Propane, not natural gas.** The bill data are propane deliveries to a
+  tank (22 deliveries, 2018-01-15 to 2025-01-14), and `equipment.csv` lists
+  the furnace as `propane_furnace`.
+- **The bill use may not be accurate:**
+  - Use is the drop in the tank gauge between deliveries, read in whole
+    percentage points (one reading of 45.5), not a meter reading.
+  - Gallons delivered per percentage point filled range from 4.88 to 5.74
+    over the 22 deliveries (mean 5.29, the factor used in `data.csv`).
+  - Periods run 28–281 days (median 90); 19 of the 21 are longer than 40
+    days, and the six longest (183–281 days) each span a summer.
+  - The thermostat record (2024-12-01 to 2025-03-01) covers half of one
+    period, so the deliveries can't be checked against furnace runtime.
 
 ### House 61
 
