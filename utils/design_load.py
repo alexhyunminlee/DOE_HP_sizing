@@ -17,7 +17,9 @@ The pipeline has five steps:
 5. ``predict_design_load``: extrapolate the fit to the design ΔT with a 95%
    prediction interval.
 
-``analyze_house`` runs steps 2-5 for each heat series. ``RunOptions`` holds
+``analyze_house`` runs steps 2-5 for each heat series, and
+``design_load_results`` runs every step for a list of houses and gives one row
+per house. ``RunOptions`` holds
 the options of ``just thermostat-design-load``; with ``--exclude-small-samples``,
 houses with fewer than ``MIN_FITTED_NIGHTS`` nights fitted get no design load.
 
@@ -49,6 +51,7 @@ from matplotlib.figure import Figure
 from scipy import stats
 from scipy.optimize import lsq_linear
 
+from utils.equipment import load_equipment
 from utils.style import (
     BAND_ALPHA,
     BAR_ALPHA,
@@ -69,11 +72,13 @@ from utils.style import (
     plot_histogram,
     stats_box,
 )
+from utils.thermostat import HEAT_SERIES, load_house
 from utils.utils import (
     KW_TO_BTUH,
     fahrenheit_to_celsius,
     project_root,
     r_squared,
+    thermostat_dir,
 )
 
 TIMESTEP = pd.Timedelta(minutes=5)
@@ -609,11 +614,87 @@ def analyze_house(
     return HouseAnalysis(settings.house_id, settings, nightly, series)
 
 
+def design_load_house_ids() -> list[int]:
+    """Every house with equipment specs and a thermostat folder."""
+    return [
+        int(h)
+        for h in sorted(load_equipment().house_id.unique())
+        if thermostat_dir(int(h)).is_dir()
+    ]
+
+
+def design_load_results(
+    house_ids: list[int] | None = None, options: RunOptions | None = None
+) -> pd.DataFrame:
+    """One row per house: method, nights, fit, and design load.
+
+    Defaults to ``design_load_house_ids()`` and ``RunOptions()``. Columns:
+    ``house_id``, ``method``, ``design_dt`` (°C), ``fitted``, ``nights_fitted``,
+    and ``excluded`` (fewer than ``MIN_FITTED_NIGHTS`` nights fitted, with
+    ``--exclude-small-samples``). Fitted houses also have ``nights``,
+    ``balance_point``, ``min_dt``, ``max_dt`` (°C), ``interpolated``, ``r2_low``,
+    ``r2_high``, ``load_low``, and ``load_high`` (BTU/h), from the low-fire and
+    high-fire series (the same values where the two series are identical).
+    """
+    house_ids = design_load_house_ids() if house_ids is None else house_ids
+    options = RunOptions() if options is None else options
+    rows = []
+    for house_id in house_ids:
+        house = load_house(house_id)
+        settings = design_settings(house_id)
+        series_to_fit = (
+            dict(HEAT_SERIES)
+            if house.stage_unlogged
+            else {"both": HEAT_SERIES["low fire"]}
+        )
+        analysis = analyze_house(
+            house.data, settings, series_to_fit, options.exclude_anomalies
+        )
+        low = analysis.series.get("low fire", analysis.series.get("both"))
+        high = analysis.series.get("high fire", low)
+        row = {
+            "house_id": house_id,
+            "method": settings.method,
+            "design_dt": settings.design_delta_temp_c,
+            "fitted": low is not None and low.fit is not None,
+            "nights_fitted": analysis.nights_fitted,
+        }
+        if row["fitted"]:
+            row |= {
+                "nights": low.fit.n_days,
+                "balance_point": low.split.threshold_c,
+                "min_dt": low.fitted_delta_range_c[0],
+                "max_dt": low.fitted_delta_range_c[1],
+                "interpolated": low.interpolated,
+                "r2_low": low.fit.r_squared,
+                "r2_high": high.fit.r_squared,
+                "load_low": low.design.btuh,
+                "load_high": high.design.btuh,
+            }
+        rows.append(row)
+    results = pd.DataFrame(rows)
+    results["excluded"] = (
+        results["nights_fitted"].lt(MIN_FITTED_NIGHTS) & options.exclude_small_samples
+    )
+    return results
+
+
 def plot_r_squared_histogram(r_squared: pd.Series, title: str | None = None) -> Figure:
     """Histogram of the 1R1C fit's R² across houses."""
     low = min(0.0, float(r_squared.min()))
     return plot_histogram(
         r_squared, "Coefficient of determination (R²)", xlim=(low, 1.0), title=title
+    )
+
+
+def plot_results_r_squared(results: pd.DataFrame) -> Figure:
+    """R² histogram (low-fire series) of the fitted, non-excluded houses.
+
+    ``results`` is ``design_load_results()``.
+    """
+    fitted = results.loc[results["fitted"] & ~results["excluded"]]
+    return plot_r_squared_histogram(
+        fitted["r2_low"], f"All {len(fitted)} houses: R² of the 1R1C fit"
     )
 
 

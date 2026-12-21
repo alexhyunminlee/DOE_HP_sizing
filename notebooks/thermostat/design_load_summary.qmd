@@ -27,7 +27,6 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
 
 # Quarto may run this notebook from its own folder, so locate the repo root
 # before importing project code.
@@ -46,65 +45,26 @@ for start in starts:
 from utils.design_load import (
     MIN_FITTED_NIGHTS,
     RunOptions,
-    analyze_house,
-    design_settings,
+    design_load_results,
     plot_design_extrapolation,
-    plot_r_squared_histogram,
+    plot_results_r_squared,
 )
-from utils.equipment import load_equipment
-from utils.thermostat import HEAT_SERIES, load_house
 from utils.style import apply_style
-from utils.utils import markdown_table, thermostat_dir
+from utils.utils import markdown_table
 
 apply_style()
 
+# Most houses in one extrapolation figure (Figure 2).
+MAX_BARS_PER_FIGURE = 12
+
 # The houses rendered in this run (set by `just thermostat-design-load all`),
 # or every house with equipment and thermostat data.
-house_ids = [int(h) for h in os.environ.get("HOUSE_IDS", "").split()]
-if not house_ids:
-    house_ids = [
-        int(h)
-        for h in sorted(load_equipment().house_id.unique())
-        if thermostat_dir(int(h)).is_dir()
-    ]
+house_ids = [int(h) for h in os.environ.get("HOUSE_IDS", "").split()] or None
 
 options = RunOptions.from_env()
-rows = []
-for house_id in house_ids:
-    house = load_house(house_id)
-    settings = design_settings(house_id)
-    series_to_fit = (
-        dict(HEAT_SERIES) if house.stage_unlogged else {"both": HEAT_SERIES["low fire"]}
-    )
-    analysis = analyze_house(
-        house.data, settings, series_to_fit, exclude_anomalies=options.exclude_anomalies
-    )
-    low = analysis.series.get("low fire", analysis.series.get("both"))
-    high = analysis.series.get("high fire", low)
-    row = {
-        "house_id": house_id,
-        "method": settings.method,
-        "design_dt": settings.design_delta_temp_c,
-        "fitted": low is not None and low.fit is not None,
-        "nights_fitted": analysis.nights_fitted,
-    }
-    if row["fitted"]:
-        row |= {
-            "nights": low.fit.n_days,
-            "balance_point": low.split.threshold_c,
-            "max_dt": low.fitted_delta_range_c[1],
-            "min_dt": low.fitted_delta_range_c[0],
-            "interpolated": low.interpolated,
-            "r2_low": low.fit.r_squared,
-            "r2_high": high.fit.r_squared,
-            "load_low": low.design.btuh,
-            "load_high": high.design.btuh,
-        }
-    rows.append(row)
-results = pd.DataFrame(rows)
-small = results.nights_fitted.lt(MIN_FITTED_NIGHTS) & options.exclude_small_samples
-excluded = results.loc[small]
-results = results.loc[~small]
+all_results = design_load_results(house_ids, options)
+excluded = all_results.loc[all_results.excluded]
+results = all_results.loc[~all_results.excluded]
 fitted = results.loc[results.fitted]
 n = len(fitted)
 
@@ -145,7 +105,7 @@ print(
     f"series give R² values within {series_gap:.4f} of each other in every house, "
     "so Figure 1 shows the low-fire series.\n"
 )
-plot_r_squared_histogram(r2, f"All {n} houses: R² of the 1R1C fit")
+plot_results_r_squared(all_results)
 plt.show()
 print(
     f"\n**Figure 1.** R² of the 1R1C fit for each of the {n} houses (low-fire "
@@ -198,21 +158,38 @@ if (~inside).any():
         for row in fitted.loc[~inside].sort_values("house_id").itertuples()
     )
     print(f"Extrapolated houses: {listed}.\n")
-    extrapolated = fitted.loc[~inside, ["house_id", "min_dt", "max_dt", "design_dt"]]
-    plot_design_extrapolation(
-        extrapolated, f"The {len(extrapolated)} extrapolated houses"
+    extrapolated = fitted.loc[
+        ~inside, ["house_id", "min_dt", "max_dt", "design_dt"]
+    ].sort_values("house_id")
+    # At most MAX_BARS_PER_FIGURE houses per figure, so that each figure and its
+    # caption fit on one page; the houses are split evenly across the figures.
+    parts = int(np.ceil(len(extrapolated) / MAX_BARS_PER_FIGURE))
+    per_part = int(np.ceil(len(extrapolated) / parts))
+    caption = (
+        "Each extrapolated house's fitted nights and design condition. The blue "
+        "bar spans the indoor-outdoor temperature difference (ΔT, °C) of the "
+        "nights fitted, labeled with its smallest (left) and largest (below) "
+        "value. The orange diamond is the design ΔT, labeled on its right; the "
+        "orange segment and the bold number in parentheses are the design ΔT "
+        "minus the largest fitted ΔT."
     )
-    plt.show()
-    print(
-        "\n**Figure 2.** Each extrapolated house's fitted nights and design "
-        "condition. The blue bar spans the indoor-outdoor temperature difference "
-        "(ΔT, °C) of the nights fitted, labeled with its smallest (left) and "
-        "largest (below) value. The orange diamond is the design ΔT, labeled on "
-        "its right; the orange segment and the bold number in parentheses are "
-        "the design ΔT minus the largest fitted ΔT.\n"
-    )
+    for part in range(parts):
+        chunk = extrapolated.iloc[part * per_part : (part + 1) * per_part]
+        letter = "abcdefghij"[part] if parts > 1 else ""
+        title = f"The {len(extrapolated)} extrapolated houses"
+        if parts > 1:
+            title += f" ({part + 1} of {parts})"
+        text = caption if part == 0 else "Continued from Figure 2a."
+        # An unbreakable block keeps the figure and its caption on one page.
+        print("```{=typst}\n#block(breakable: false)[\n```\n")
+        plot_design_extrapolation(chunk, title)
+        plt.show()
+        print(f"\n**Figure 2{letter}.** {text}\n")
+        print("```{=typst}\n]\n```\n")
 
 # --- Per-house table --------------------------------------------------------
+# On a new page, so the heading stays with the first table.
+print("```{=typst}\n#pagebreak(weak: true)\n```\n")
 print("## Results by house\n")
 print(
     "ΔT values are in °C. *Balance pt.* is the balance-point ΔT, *Max ΔT* the "
@@ -242,8 +219,9 @@ for row in results.itertuples():
             ),
         ]
     )
-# Typst can't break a table across pages, so print one table per page.
-rows_per_table = 28
+# Typst can't break a table across pages, so print one table per page; 25 rows
+# leave room for the section heading and text above the first.
+rows_per_table = 25
 for part, first in enumerate(range(0, len(table), rows_per_table), start=1):
     chunk = table[first : first + rows_per_table]
     print(

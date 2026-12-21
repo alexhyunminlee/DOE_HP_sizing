@@ -35,6 +35,10 @@ thermostat-eda house_id: setup
 thermostat-design-load house_id *options: setup
     @just _render-house {{ house_id }} design_load {{ options }}
 
+# Plot the R² of every house's design-load fit to output/figures/thermostat_design_load_r_squared.png; options as for thermostat-design-load
+thermostat-design-load-r-squared *options: setup
+    uv run --locked python -m figures.thermostat_design_load_r_squared {{ options }}
+
 # Render one house's utility-bill report to output/house_#####/. Usage: just bill-eda 1
 bill-eda house_id: setup
     @just _render-bill {{ house_id }} eda

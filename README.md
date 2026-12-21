@@ -148,6 +148,16 @@ just thermostat-design-load all --exclude-anomalies --exclude-small-samples
 
 Each report states which options it was run with.
 
+To plot the R² of every house's design-load fit on its own (Figure 1 of the
+summary):
+
+```sh
+just thermostat-design-load-r-squared
+```
+
+This saves `output/figures/thermostat_design_load_r_squared.png` and takes the same two
+options.
+
 To plot the metadata of all houses (floor area, construction year, elevation,
 floors, states, heating equipment, and design-load settings):
 
@@ -578,6 +588,7 @@ something, run it again to confirm the tree is clean.
 | `context/`                   | Research notes with sources: equipment specs, altitude rules, bill periods, bill units, and Manual J design temperatures (`context/sources/`). |
 | `utils/`                     | Python helpers for the notebooks (loading and combining data, altitude derate, time-zone checks, merging report PDFs).                         |
 | `notebooks/`                 | Quarto notebooks.                                                                                                                              |
+| `figures/`                   | Scripts that save single figures to `output/figures/`.                                                                                         |
 | `output/`                    | Built reports. Not committed.                                                                                                                  |
 | `Justfile`                   | The `just` commands listed above.                                                                                                              |
 | `style/`                     | The figure standard (`FIGURE_STYLE.md`, implemented in `utils/style.py`) and TeX Gyre Termes, the font used in every PDF and figure.           |
