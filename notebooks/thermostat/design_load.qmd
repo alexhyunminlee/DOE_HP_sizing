@@ -28,7 +28,6 @@ import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
 
 # Quarto may run this notebook from its own folder, so locate the repo root
@@ -65,6 +64,7 @@ from utils.thermostat import (
 from utils.design_load import (
     HEATING_OFF_INTERVALS,
     MIN_FITTED_NIGHTS,
+    MIN_RUNTIME_FRAC,
     RunOptions,
     analyze_house,
     design_settings,
@@ -535,17 +535,12 @@ print(
     "`data/metadata/design_load_settings.csv`.\n"
 )
 print(
-    "**Balance point.** On nights near or above the house's balance point, "
-    "internal and solar gains cover most of the loss, and heat supply no longer "
-    "rises with the indoor-outdoor temperature difference (ΔT). To keep only "
-    "nights where it does, the complete nights are split at the ΔT that "
-    "minimizes the overall RMSE of a two-part model, a constant below and a "
-    "straight line above, as in the utility-bill notebook. Only nights above "
-    "the split are fitted. The split is found separately for each heat-supply "
-    "series. No outliers are removed.\n"
+    "**Runtime filter.** Complete nights whose average heating runtime fraction "
+    f"is {MIN_RUNTIME_FRAC:.0%} or less are not fitted. No outliers are "
+    "removed.\n"
 )
 complete_nights = analysis.complete_nights
-splits = {name: result.split for name, result in analysis.series.items()}
+selections = {name: result.selection for name, result in analysis.series.items()}
 
 
 def column_label(name: str) -> str:
@@ -561,17 +556,13 @@ rows = [
     ["Heating off", *(f"{heating_off}" for _ in series_to_fit)],
     ["Complete nights", *(f"{len(complete_nights)}" for _ in series_to_fit)],
 ]
-if splits:
+if selections:
     rows += [
         [
-            "Balance-point ΔT (°C)",
-            *(
-                "none" if np.isinf(s.threshold_c) else f"{s.threshold_c:.1f}"
-                for s in splits.values()
-            ),
+            f"Runtime {MIN_RUNTIME_FRAC:.0%} or less",
+            *(f"{s.n_dropped}" for s in selections.values()),
         ],
-        ["Below the balance point", *(f"{s.n_below}" for s in splits.values())],
-        ["Fitted (above it)", *(f"{s.n_above}" for s in splits.values())],
+        ["Fitted", *(f"{s.n_kept}" for s in selections.values())],
     ]
 print(
     markdown_table(
@@ -593,7 +584,8 @@ if small_sample:
 else:
     print(
         "The 1R1C model, heat supply = UA × ΔT − internal gains, is fitted to the "
-        f"nightly averages of house {house_id:05d} above the balance point by least squares "
+        f"nightly averages of house {house_id:05d} with a runtime fraction above "
+        f"{MIN_RUNTIME_FRAC:.0%} by least squares "
         "with both coefficients non-negative, then "
         "extrapolated to the design condition: "
         f"{settings.design_indoor_temp_f:.0f} °F indoors and "
@@ -690,7 +682,7 @@ if fitted:
     print()
     for number, (name, result) in enumerate(fitted.items(), start=3):
         title = label if name == "both" else f"{label}: {column_label(name).lower()}"
-        plot_1r1c_fit(result.fit, result.design, title, result.split)
+        plot_1r1c_fit(result.fit, result.design, title, result.selection)
         plt.show()
         which = (
             "heat supplied (both series)"
@@ -700,9 +692,10 @@ if fitted:
         print(
             f"\n**Figure {number}.** House {house_id:05d}: nightly average of {which} "
             "against the indoor-outdoor temperature difference. Blue points are "
-            "the nights above the balance point (black dashed line), fitted with "
-            "the 1R1C line (red) and its 95% prediction band; hollow grey points "
-            "are below it and not fitted. The box gives the fitted line, its R², "
+            "the nights fitted, with the 1R1C line (red) and its 95% prediction "
+            "band; hollow grey points are nights with a runtime fraction of "
+            f"{MIN_RUNTIME_FRAC:.0%} or less, not fitted. The box gives the fitted "
+            "line, its R², "
             "and the number of nights fitted. The orange bar spans the prediction "
             f"interval at the design ΔT ({result.design.delta_temp_c:.1f} °C).\n"
         )

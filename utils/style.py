@@ -29,6 +29,7 @@ LABEL_SIZE = 30
 TICK_SIZE = 25
 TITLE_SIZE = 30
 TEXT_SIZE = 20  # legends, statistics boxes, and labels on marks
+HISTOGRAM_STATS_SIZE = 25  # the statistics box of a histogram
 
 # Marks.
 LINE_WIDTH = 2
@@ -79,10 +80,12 @@ _CORNERS = {
 
 
 # Histogram box plot, as fractions of the y-axis height: its center, its
-# height, and the top of the statistics box below it.
+# height, and the top of the statistics box when it sits below the box plot.
 _BOX_Y = 1.15 / 1.3
 _BOX_HEIGHT = 0.08 / 1.3
 _STATS_TOP = _BOX_Y - _BOX_HEIGHT
+# Top of the statistics box when the box plot leaves its corner free.
+_STATS_TOP_FREE = 0.98
 
 
 def apply_style() -> None:
@@ -180,23 +183,23 @@ def plot_histogram(
     xlabel: str,
     bins: int = 15,
     xlim: tuple[float, float] | None = None,
-    title: str | None = None,
     digits: int = 2,
 ) -> Figure:
     """Histogram with a box plot above the bars and a statistics box.
 
-    Whiskers reach the furthest values within 1.5 IQR of the box; values
-    beyond them are outliers, marked with black crosses. The statistics box
-    sits below the box plot, in the upper corner where the y-axis needs the
-    least room for the box to clear every bar (the side away from the median
-    when both need the same).
+    The bins span the data's range. Whiskers reach the furthest values within
+    1.5 IQR of the box; values beyond them are outliers, marked with black
+    crosses. The statistics box (count, mean, median, Q1, Q3, outliers, one
+    per line) sits in the upper corner where the y-axis needs the least room
+    for it to clear every bar (the side away from the median when both need
+    the same): at the top of the axes when the box plot leaves that corner
+    free, otherwise below the box plot.
     """
     data = pd.Series(values).dropna().astype(float)
     figure, axis = plt.subplots(figsize=WIDE)
     counts, edges, _ = axis.hist(
         data,
         bins=bins,
-        range=xlim,
         color=HISTOGRAM_COLOR,
         alpha=BAR_ALPHA,
         edgecolor="black",
@@ -213,18 +216,19 @@ def plot_histogram(
     axis.set_ylim(0, top * 1.3)
     axis.set_xlabel(xlabel)
     axis.set_ylabel("Count")
-    if title:
-        axis.set_title(title)
     stats = axis.text(
         0.02,
-        _STATS_TOP,
-        f"Count: {len(data)}, Outliers: {len(outliers)}\n"
-        f"Mean: {data.mean():.{digits}f}, Median: {median:.{digits}f}\n"
-        f"Q1: {q1:.{digits}f}, Q3: {q3:.{digits}f}",
+        _STATS_TOP_FREE,
+        f"Count: {len(data)}\n"
+        f"Mean: {data.mean():.{digits}f}\n"
+        f"Median: {median:.{digits}f}\n"
+        f"Q1: {q1:.{digits}f}\n"
+        f"Q3: {q3:.{digits}f}\n"
+        f"Outliers: {len(outliers)}",
         transform=axis.transAxes,
         horizontalalignment="left",
         verticalalignment="top",
-        fontsize=TEXT_SIZE,
+        fontsize=HISTOGRAM_STATS_SIZE,
         bbox=STATS_BOX,
         zorder=6,
     )
@@ -237,21 +241,28 @@ def plot_histogram(
     width, height = box.width / frame.width, box.height / frame.height
     x_low, x_high = axis.get_xlim()
     reach = (width + 0.02) * (x_high - x_low)
+    plot_low = min(low, float(outliers.min())) if len(outliers) else low
+    plot_high = max(high, float(outliers.max())) if len(outliers) else high
+    spans = {"left": (x_low, x_low + reach), "right": (x_high - reach, x_high)}
 
-    def needed_top(start: float, end: float) -> float:
+    def stats_top(side: str) -> float:
+        start, end = spans[side]
+        clear = plot_high < start or plot_low > end
+        return _STATS_TOP_FREE if clear else _STATS_TOP
+
+    def needed_top(side: str) -> float:
+        start, end = spans[side]
         under = counts[(edges[:-1] < end) & (edges[1:] > start)]
         tallest = float(under.max()) if len(under) else 0.0
-        return max(top * 1.3, tallest / (_STATS_TOP - height) * 1.03)
+        return max(top * 1.3, tallest / (stats_top(side) - height) * 1.03)
 
-    needed = {
-        "left": needed_top(x_low, x_low + reach),
-        "right": needed_top(x_high - reach, x_high),
-    }
+    needed = {side: needed_top(side) for side in spans}
     away = "left" if median > (x_low + x_high) / 2 else "right"
     side = min(needed, key=lambda s: (needed[s], s != away))
     y_top = needed[side]
     axis.set_ylim(0, y_top)
     stats.set_x(0.02 if side == "left" else 0.98)
+    stats.set_y(stats_top(side))
     stats.set_horizontalalignment(side)
 
     box_y, box_height = _BOX_Y * y_top, _BOX_HEIGHT * y_top

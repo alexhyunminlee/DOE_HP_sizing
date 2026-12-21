@@ -20,8 +20,9 @@ reports embed figures as vector graphics.
 
 - Font: Times. TeX Gyre Termes (in `style/fonts/`), then Times New Roman. Math in
   STIX.
-- Sizes: axis labels 30 pt, tick labels 25 pt, titles 30 pt, everything else
-  (legends, statistics boxes, labels on marks) 20 pt.
+- Sizes: axis labels 30 pt, tick labels 25 pt, titles 30 pt, histogram
+  statistics boxes 25 pt, everything else (legends, other statistics boxes,
+  labels on marks) 20 pt.
 - Axis labels: quantity, then unit in parentheses, in sentence case, e.g.
   `Heat supply (kW)`. At most about 25 characters on a 6-inch axis and 45 on
   a 10-inch axis.
@@ -88,12 +89,14 @@ below that, so they never mark two series in the same figure.
 
 ## Plot types
 
-- **Histogram** (`plot_histogram`): 15 bins, y label `Count`. Above the bars,
-  a horizontal box plot: wheat box from Q1 to Q3, red median, black whiskers
-  to the furthest values within 1.5 IQR, black crosses beyond. Below it, a
-  statistics box with count, outliers, mean, median, Q1, and Q3, in the upper
+- **Histogram** (`plot_histogram`): 15 bins spanning the data's range, bar
+  heights in counts, y label `Count`, no title. Above the bars, a horizontal
+  box plot: wheat box from Q1 to Q3, red median, black whiskers to the
+  furthest values within 1.5 IQR, black crosses beyond. A statistics box
+  lists count, mean, median, Q1, Q3, and outliers, one per line, in the upper
   corner where it clears the bars with the least added height (the side away
-  from the median when both are equal).
+  from the median when both are equal): at the top of the axes when the box
+  plot leaves that corner free, otherwise below the box plot.
 - **Bar chart of counts** (`plot_counts`): one vertical bar per category in
   lightskyblue, each labeled with its count; grid on the value axis only.
 - **Scatter with a fit**: blue points, red fitted line, and the fit equation,

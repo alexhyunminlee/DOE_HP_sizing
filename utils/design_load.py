@@ -7,13 +7,11 @@ The pipeline has five steps:
 2. ``nightly_averages``: cut one segment per night out of the series, inside
    the house's night window, and average each segment into one point. With
    ``exclude_anomalies``, the exclusion windows are left out first.
-3. ``balance_point``: split the nights at the indoor-outdoor temperature
-   difference (ΔT) that minimizes the overall RMSE of a two-part model, a
-   constant below and a straight line above, as the utility-bill notebook
-   does (``utils.bill.find_optimal_threshold``). Only nights above it, where
-   heat supply rises with ΔT, are fitted.
-4. ``fit_1r1c``: fit heat supply = UA x ΔT - internal gains by least squares
-   with both coefficients non-negative. No outliers are removed.
+3. ``runtime_filter``: keep the nights whose average heating runtime fraction
+   is above ``MIN_RUNTIME_FRAC`` (5%). Only those nights are fitted.
+4. ``fit_1r1c``: fit heat supply = UA x ΔT - internal gains, where ΔT is the
+   indoor-outdoor temperature difference, by least squares with both
+   coefficients non-negative. No outliers are removed.
 5. ``predict_design_load``: extrapolate the fit to the design ΔT with a 95%
    prediction interval.
 
@@ -65,7 +63,6 @@ from utils.style import (
     LABEL_BACKING,
     MARKER_ALPHA,
     MARKER_SIZE,
-    REFERENCE_LINE,
     SQUARE,
     TEXT_SIZE,
     WIDTH,
@@ -88,8 +85,8 @@ Method = Literal["setback", "constant_setpoint"]
 MIN_INTERVALS = {"setback": 60, "constant_setpoint": 36}
 # A night with the heating switched off for this many intervals (1 h) is dropped.
 HEATING_OFF_INTERVALS = 12
-# The balance-point split leaves at least this many nights to fit.
-MIN_NIGHTS_ABOVE = 3
+# Nights with an average heating runtime fraction at or below this aren't fitted.
+MIN_RUNTIME_FRAC = 0.05
 # With --exclude-small-samples, houses with fewer nights fitted are excluded.
 MIN_FITTED_NIGHTS = 30
 # House 00023's metered heater counts as on above 1 kW.
@@ -258,7 +255,7 @@ def nightly_averages(
     ``heating_off_intervals`` counts those with a thermostat set to ``off`` or
     ``cool``. ``dropped`` is "too short" for nights under the method's minimum length,
     "heating off" for those with ``HEATING_OFF_INTERVALS`` or more switched
-    off, and "" for complete nights, which go on to ``balance_point``.
+    off, and "" for complete nights, which go on to ``runtime_filter``.
     """
     keep = data[REQUIRED].notna().all(axis=1)
     if exclude_anomalies:
@@ -319,75 +316,38 @@ def nightly_averages(
 
 
 @dataclass(frozen=True)
-class BalancePoint:
-    """Nights split at the ΔT that minimizes the two-part model's overall RMSE.
+class RuntimeFilter:
+    """Complete nights kept for the 1R1C fit, by average heating runtime fraction.
 
-    Nights at or below ``threshold_c`` are predicted by their mean heat supply
-    (``mean_below_kw``) and nights above by a straight line (``intercept_kw``
-    + ``slope_kw_per_k`` x ΔT). ``above`` marks the nights above, the ones the
-    1R1C model is fitted to. ``threshold_c`` is -inf when there are too few
-    nights to split.
+    ``kept`` marks the nights whose ``runtime_frac`` is above
+    ``min_runtime_frac``; the others are not fitted. ``delta_temp_c`` and
+    ``heat_kw`` (from ``heat_column``) cover every complete night.
     """
 
     heat_column: str
-    threshold_c: float
-    rmse_kw: float
-    mean_below_kw: float
-    intercept_kw: float
-    slope_kw_per_k: float
-    above: pd.Series
+    min_runtime_frac: float
+    kept: pd.Series
     delta_temp_c: pd.Series
     heat_kw: pd.Series
 
     @property
-    def n_above(self) -> int:
-        return int(self.above.sum())
+    def n_kept(self) -> int:
+        return int(self.kept.sum())
 
     @property
-    def n_below(self) -> int:
-        return int((~self.above).sum())
+    def n_dropped(self) -> int:
+        return int((~self.kept).sum())
 
 
-def balance_point(
-    nightly: pd.DataFrame, heat_column: str, min_above: int = MIN_NIGHTS_ABOVE
-) -> BalancePoint:
-    """Split nights at the ΔT that minimizes overall RMSE of a two-part model.
-
-    The same rule as ``utils.bill.find_optimal_threshold``: every night's ΔT
-    is tried as the threshold; nights at or below it are predicted by their
-    mean heat supply and nights above by an ordinary least-squares line, and
-    the threshold with the lowest RMSE over all nights wins. At least
-    ``min_above`` nights are left above it.
-    """
-    delta = nightly["indoor_temp_c"] - nightly["outdoor_temp_c"]
-    heat = nightly[heat_column].to_numpy()
-    order = np.argsort(delta.to_numpy(), kind="stable")
-    x, y = delta.to_numpy()[order], heat[order]
-    best = (np.inf, None, np.nan, np.nan, np.nan)
-    for index in range(len(x) - min_above):
-        upper_x, upper_y = x[index + 1 :], y[index + 1 :]
-        if np.ptp(upper_x) == 0:
-            continue
-        slope, intercept = np.polyfit(upper_x, upper_y, 1)
-        mean_below = y[: index + 1].mean()
-        predicted = np.concatenate(
-            [np.full(index + 1, mean_below), intercept + slope * upper_x]
-        )
-        rmse = float(np.sqrt(np.mean((y - predicted) ** 2)))
-        if rmse < best[0]:
-            best = (rmse, float(x[index]), mean_below, intercept, slope)
-    rmse, threshold, mean_below, intercept, slope = best
-    if threshold is None:
-        threshold = -np.inf
-    return BalancePoint(
+def runtime_filter(
+    nightly: pd.DataFrame, heat_column: str, min_runtime_frac: float = MIN_RUNTIME_FRAC
+) -> RuntimeFilter:
+    """Keep the nights whose average runtime fraction is above ``min_runtime_frac``."""
+    return RuntimeFilter(
         heat_column=heat_column,
-        threshold_c=threshold,
-        rmse_kw=rmse,
-        mean_below_kw=float(mean_below),
-        intercept_kw=float(intercept),
-        slope_kw_per_k=float(slope),
-        above=delta.gt(threshold),
-        delta_temp_c=delta,
+        min_runtime_frac=min_runtime_frac,
+        kept=nightly["runtime_frac"].gt(min_runtime_frac),
+        delta_temp_c=nightly["indoor_temp_c"] - nightly["outdoor_temp_c"],
         heat_kw=nightly[heat_column],
     )
 
@@ -536,7 +496,7 @@ def predict_design_load(
 
 @dataclass(frozen=True)
 class SeriesResult:
-    """The balance-point split, 1R1C fit, and design load for one heat series.
+    """The nights kept, 1R1C fit, and design load for one heat series.
 
     ``fit`` and ``design`` are None when the series can't be fitted; ``error``
     then says why.
@@ -544,7 +504,7 @@ class SeriesResult:
 
     name: str
     heat_column: str
-    split: BalancePoint
+    selection: RuntimeFilter
     fit: Fit1R1C | None
     design: DesignLoad | None
     error: str | None = None
@@ -563,7 +523,7 @@ class SeriesResult:
 
 @dataclass(frozen=True)
 class HouseAnalysis:
-    """Nights, balance-point splits, fits, and design loads for one house.
+    """Nights, runtime filters, fits, and design loads for one house.
 
     ``series`` is keyed "low fire" and "high fire", or "both" when the two
     heat series are identical.
@@ -582,8 +542,8 @@ class HouseAnalysis:
 
     @property
     def nights_fitted(self) -> int:
-        """Nights above the balance point; the fewest if the series differ."""
-        return min((r.split.n_above for r in self.series.values()), default=0)
+        """Nights kept by the runtime filter; the fewest if the series differ."""
+        return min((r.selection.n_kept for r in self.series.values()), default=0)
 
 
 def analyze_house(
@@ -603,14 +563,16 @@ def analyze_house(
     series = {}
     if len(complete):
         for name, column in heat_series.items():
-            split = balance_point(complete, column)
+            selection = runtime_filter(complete, column)
             try:
-                fit = fit_1r1c(complete.loc[split.above], column)
+                fit = fit_1r1c(complete.loc[selection.kept], column)
             except ValueError as error:
-                series[name] = SeriesResult(name, column, split, None, None, str(error))
+                series[name] = SeriesResult(
+                    name, column, selection, None, None, str(error)
+                )
                 continue
             design = predict_design_load(fit, settings.design_delta_temp_c)
-            series[name] = SeriesResult(name, column, split, fit, design)
+            series[name] = SeriesResult(name, column, selection, fit, design)
     return HouseAnalysis(settings.house_id, settings, nightly, series)
 
 
@@ -632,7 +594,7 @@ def design_load_results(
     ``house_id``, ``method``, ``design_dt`` (°C), ``fitted``, ``nights_fitted``,
     and ``excluded`` (fewer than ``MIN_FITTED_NIGHTS`` nights fitted, with
     ``--exclude-small-samples``). Fitted houses also have ``nights``,
-    ``balance_point``, ``min_dt``, ``max_dt`` (°C), ``interpolated``, ``r2_low``,
+    ``min_dt``, ``max_dt`` (°C), ``interpolated``, ``r2_low``,
     ``r2_high``, ``load_low``, and ``load_high`` (BTU/h), from the low-fire and
     high-fire series (the same values where the two series are identical).
     """
@@ -662,7 +624,6 @@ def design_load_results(
         if row["fitted"]:
             row |= {
                 "nights": low.fit.n_days,
-                "balance_point": low.split.threshold_c,
                 "min_dt": low.fitted_delta_range_c[0],
                 "max_dt": low.fitted_delta_range_c[1],
                 "interpolated": low.interpolated,
@@ -679,11 +640,11 @@ def design_load_results(
     return results
 
 
-def plot_r_squared_histogram(r_squared: pd.Series, title: str | None = None) -> Figure:
+def plot_r_squared_histogram(r_squared: pd.Series) -> Figure:
     """Histogram of the 1R1C fit's R² across houses."""
     low = min(0.0, float(r_squared.min()))
     return plot_histogram(
-        r_squared, "Coefficient of determination (R²)", xlim=(low, 1.0), title=title
+        r_squared, "Coefficient of determination (R²)", xlim=(low, 1.0)
     )
 
 
@@ -693,9 +654,7 @@ def plot_results_r_squared(results: pd.DataFrame) -> Figure:
     ``results`` is ``design_load_results()``.
     """
     fitted = results.loc[results["fitted"] & ~results["excluded"]]
-    return plot_r_squared_histogram(
-        fitted["r2_low"], f"All {len(fitted)} houses: R² of the 1R1C fit"
-    )
+    return plot_r_squared_histogram(fitted["r2_low"])
 
 
 _LEGEND_ORDER = [
@@ -803,21 +762,21 @@ def plot_1r1c_fit(
     fit: Fit1R1C,
     design: DesignLoad,
     title: str | None = None,
-    split: BalancePoint | None = None,
+    selection: RuntimeFilter | None = None,
 ) -> Figure:
     """Nightly heat supply against temperature difference, with the 1R1C fit.
 
     Shows the fitted line with its prediction band, and marks the design
     temperature difference with a bar spanning the prediction interval. With
-    ``split``, nights below the balance point are shown as hollow grey points
-    with a dashed line at the threshold; the 1R1C line covers only the nights
-    it was fitted to.
+    ``selection``, the nights it leaves out (runtime fraction at or below its
+    threshold) are shown as hollow grey points; the 1R1C line covers only the
+    nights it was fitted to.
     """
     x, y = fit.delta_temp_c, fit.heat_supply_kw
     below_x = below_y = np.array([])
-    if split is not None:
-        below_x = split.delta_temp_c[~split.above].to_numpy()
-        below_y = split.heat_kw[~split.above].to_numpy()
+    if selection is not None:
+        below_x = selection.delta_temp_c[~selection.kept].to_numpy()
+        below_y = selection.heat_kw[~selection.kept].to_numpy()
     line_x = np.linspace(x.min() - 0.5, max(x.max(), design.delta_temp_c) + 1.0, 100)
     x_min = min(x.min(), design.delta_temp_c, *below_x) - 0.5
     x_max = line_x[-1]
@@ -832,13 +791,7 @@ def plot_1r1c_fit(
             facecolors="none",
             edgecolors=EXCLUDED_COLOR,
             zorder=3,
-            label="Below balance point (not fitted)",
-        )
-        axis.axvline(
-            split.threshold_c,
-            **REFERENCE_LINE,
-            zorder=1,
-            label=f"Balance point ΔT = {split.threshold_c:.1f} °C",
+            label=f"Runtime ≤ {selection.min_runtime_frac:.0%} (not fitted)",
         )
     axis.scatter(
         x,

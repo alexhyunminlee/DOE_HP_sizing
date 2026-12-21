@@ -143,7 +143,7 @@ just thermostat-design-load all --exclude-anomalies --exclude-small-samples
   `data/metadata/design_load_settings.csv` out of the nightly averages.
   Without it, they are kept.
 - `--exclude-small-samples` excludes houses with fewer than 30 nights fitted
-  (nights above the balance point). Their reports give no design load, and the
+  (nights left by the runtime filter). Their reports give no design load, and the
   summary leaves them out of its results and lists them.
 
 Each report states which options it was run with.
@@ -532,15 +532,11 @@ averages, using the house's method, night window, and design temperatures in
   to `off` or `cool` (`system_setting`) for 1 h or more
   (`HEATING_OFF_INTERVALS`).
 - **One point per night.** Each night's segment is averaged into one point.
-- **Balance point.** The nights are split at the indoor-outdoor temperature
-  difference (ΔT) that minimizes the overall RMSE of a two-part model, a
-  constant below and a straight line above: the same rule as the utility-bill
-  notebook (`utils.bill.find_optimal_threshold`). Only nights above it, where
-  heat supply rises with ΔT, are fitted, and at least 3 are kept. The split is
-  found separately for each heat series. Across the houses it falls at a ΔT of
-  2–18 °C (median 9 °C).
-- **Fit.** Heat supply = UA × ΔT − internal gains, by least squares with both
-  coefficients non-negative, on the nights above the balance point. No
+- **Runtime filter.** Nights whose average heating runtime fraction is 5% or
+  less are not fitted (`MIN_RUNTIME_FRAC`).
+- **Fit.** Heat supply = UA × ΔT − internal gains, where ΔT is the
+  indoor-outdoor temperature difference, by least squares with both
+  coefficients non-negative, on the nights left by the runtime filter. No
   outliers are removed.
 - **Design load.** The fit at the design ΔT, with a 95% prediction interval
   (`t(0.975, n − 2) × sqrt(MSE × (1 + 1/n + (ΔT − mean)² / Sxx))`).

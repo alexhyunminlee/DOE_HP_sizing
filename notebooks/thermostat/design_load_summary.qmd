@@ -192,8 +192,8 @@ if (~inside).any():
 print("```{=typst}\n#pagebreak(weak: true)\n```\n")
 print("## Results by house\n")
 print(
-    "ΔT values are in °C. *Balance pt.* is the balance-point ΔT, *Max ΔT* the "
-    "largest nightly ΔT fitted, and *In data* whether the design ΔT is within "
+    "ΔT values are in °C. *Min ΔT* and *Max ΔT* are the smallest and largest "
+    "nightly ΔT fitted, and *In data* whether the design ΔT is within "
     "the fitted nights. Design load is the 1R1C fit at the design ΔT, in BTU/h; "
     "two values are the low-fire / high-fire series where they differ.\n"
 )
@@ -207,9 +207,9 @@ for row in results.itertuples():
             f"{row.house_id:05d}",
             "setback" if row.method == "setback" else "constant",
             f"{row.nights}",
-            "none" if np.isinf(row.balance_point) else f"{row.balance_point:.1f}",
-            f"{row.design_dt:.1f}",
+            f"{row.min_dt:.1f}",
             f"{row.max_dt:.1f}",
+            f"{row.design_dt:.1f}",
             "yes" if row.interpolated else "no",
             f"{row.r2_low:.2f}",
             (
@@ -231,16 +231,16 @@ for part, first in enumerate(range(0, len(table), rows_per_table), start=1):
                 "House",
                 "Method",
                 "Nights",
-                "Balance pt.",
-                "Design ΔT",
+                "Min ΔT",
                 "Max ΔT",
+                "Design ΔT",
                 "In data",
                 "R²",
                 "Design load",
             ],
             caption=f"Results by house, {chunk[0][0]} to {chunk[-1][0]}.",
             label=f"tbl-houses-{part}",
-            widths=[2, 3, 2, 3, 3, 2, 2, 2, 6],
+            widths=[2, 3, 2, 2, 2, 3, 2, 2, 6],
             align="clrrrrcrr",
         )
     )
