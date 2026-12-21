@@ -73,6 +73,7 @@ purple, seagreen.
 | lightskyblue | Histogram bins                                                                                 |
 | wheat        | Statistics boxes, box-plot boxes                                                               |
 | lightgrey    | Shaded time spans                                                                              |
+| mistyrose    | Night windows                                                                                  |
 
 Colors in the same figure differ by at least ΔE 8 (OKLab × 100) under
 simulated protanopia, deuteranopia, and tritanopia. Seagreen and grey fall

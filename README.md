@@ -415,7 +415,8 @@ days where the thermostat covers three periods or fewer.
 Hourly ERA5 reanalysis weather (from the Oikolab weather API) at each house's
 location, one file per house, named `house_<house_id>.csv`:
 
-- `data/weather/thermostat/` covers roughly the house's thermostat record.
+- `data/weather/thermostat/` covers the house's whole thermostat record.
+  House 00002's file has gaps outside the record.
   Every house with thermostat data has a file (all but 00074).
 - `data/weather/utility_bill/` covers the house's billing periods. Every house
   with a `data/utility_bill/` folder has a file.
@@ -436,11 +437,6 @@ Each `data/weather/thermostat/` file's temperature tracks its house's ecobee
 outdoor temperature closely (hourly correlation 0.96 or more, median 0.99),
 with no time shift.
 
-- **Partial coverage:** in `data/weather/thermostat/`, houses 00005, 00027,
-  and 00073 cover about 20% of the thermostat record (one of two winters),
-  00032 and 00063 about 75%, and 00043 93%. House 00002's file has many short
-  gaps.
-
 ## Notebooks
 
 Quarto notebooks (`.qmd`) live under `notebooks/`. Rendering runs the Python in
@@ -449,7 +445,7 @@ re-executes the code, so new data show up without editing the notebooks.
 
 | Notebook                                       | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `notebooks/thermostat/eda.qmd`                 | Thermostat exploration for one house. Converts temperatures to °C, computes heat-stage runtime fraction per interval, and plots about four days of heat setpoint vs. indoor temperature to show nighttime setback patterns.                                                                                                                                                                                                                    |
+| `notebooks/thermostat/eda.qmd`                 | Thermostat exploration for one house. Converts temperatures to °C, computes heat-stage runtime fraction per interval, and plots about four days of heat setpoint vs. indoor temperature to show nighttime setback patterns, with the house's night window shaded.                                                                                                                                                                              |
 | `notebooks/thermostat/design_load.qmd`         | Heating design load for one house. Combines all of the house's thermostats and heating units into one 5-minute series and checks it (equipment, indoor reading, how the data were combined, the two heat-supply series, the coldest four days), extracts one segment per night, fits the 1R1C model to the nightly averages, and extrapolates to the design condition with a 95% prediction interval, for each heat-supply series (see below). |
 | `notebooks/thermostat/design_load_summary.qmd` | Summary of the houses in one `just thermostat-design-load all` run, placed first in the combined PDF: R² histogram, interpolated and extrapolated houses, and results by house.                                                                                                                                                                                                                                                                |
 | `notebooks/metadata_analysis.qmd`              | Metadata of all houses: histograms of conditioned floor area, construction year, elevation, rated heating output, AFUE, and design outdoor temperature; bar charts of floors and furnace staging; houses per state; rated heating output against floor area.                                                                                                                                                                                   |
@@ -517,11 +513,14 @@ averages, using the house's method, night window, and design temperatures in
   out, and with `--exclude-anomalies` so are intervals inside an exclusion
   window. Then one segment is cut per night:
   - **Setback houses:** from the first interval at or after the window start
-    with the heater off, to the first interval after the window end. Nights
-    under 60 intervals (5 h) are dropped.
+    with the heater off, to the first interval after the window end.
   - **Constant-setpoint houses:** from the interval before the first heating
     cycle in the window starts to the interval in which the last one starts,
-    so whole cycles are covered. Nights under 36 intervals (3 h) are dropped.
+    so whole cycles are covered.
+- **Dropped nights.** Nights under 5 h (setback houses) or 3 h (constant-setpoint
+  houses) are dropped (`MIN_INTERVALS`), and so are nights with a thermostat set
+  to `off` or `cool` (`system_setting`) for 1 h or more
+  (`HEATING_OFF_INTERVALS`).
 - **One point per night.** Each night's segment is averaged into one point.
 - **Balance point.** The nights are split at the indoor-outdoor temperature
   difference (ΔT) that minimizes the overall RMSE of a two-part model, a

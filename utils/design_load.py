@@ -26,12 +26,14 @@ Each house's method, night window, and design temperatures are in
 
 - **Setback**: a night starts at the first
   interval at or after the window start in which the heater is off, and runs
-  to the first interval after the window end. Nights shorter than 60
-  intervals (5 h) are dropped.
+  to the first interval after the window end.
 - **Constant setpoint**: within the window, a
   night runs from the interval before the first heating cycle starts to the
-  interval in which the last one starts, so it covers whole cycles. Nights
-  shorter than 36 intervals (3 h) are dropped.
+  interval in which the last one starts, so it covers whole cycles.
+
+A night is dropped if it is shorter than its method's ``MIN_INTERVALS`` (5 h for
+setback, 3 h for constant setpoint), or if a thermostat is set to ``off`` or ``cool`` (``system_setting``) for
+``HEATING_OFF_INTERVALS`` (1 h) or more of it.
 """
 
 from __future__ import annotations
@@ -77,8 +79,10 @@ from utils.utils import (
 TIMESTEP = pd.Timedelta(minutes=5)
 Method = Literal["setback", "constant_setpoint"]
 
-# Minimum night length, in 5-minute intervals.
+# Minimum night length, in 5-minute intervals (5 h and 3 h).
 MIN_INTERVALS = {"setback": 60, "constant_setpoint": 36}
+# A night with the heating switched off for this many intervals (1 h) is dropped.
+HEATING_OFF_INTERVALS = 12
 # The balance-point split leaves at least this many nights to fit.
 MIN_NIGHTS_ABOVE = 3
 # With --exclude-small-samples, houses with fewer nights fitted are excluded.
@@ -184,6 +188,25 @@ def _clock(value: str) -> pd.Timedelta:
     return pd.Timedelta(hours=int(hours), minutes=int(minutes))
 
 
+def night_windows(
+    first: pd.Timestamp, last: pd.Timestamp, window_start: str, window_end: str
+) -> pd.DataFrame:
+    """``start`` and ``end`` of every night window that overlaps ``first``-``last``.
+
+    ``window_start`` and ``window_end`` are local times (``HH:MM``). A window
+    that ends earlier in the day than it starts runs past midnight.
+    """
+    start_offset, end_offset = _clock(window_start), _clock(window_end)
+    if end_offset <= start_offset:
+        end_offset += pd.Timedelta(days=1)
+    days = pd.date_range(
+        first.normalize() - pd.Timedelta(days=1), last.normalize(), freq="D"
+    )
+    windows = pd.DataFrame({"start": days + start_offset, "end": days + end_offset})
+    overlaps = windows["end"].gt(first) & windows["start"].lt(last)
+    return windows.loc[overlaps].reset_index(drop=True)
+
+
 def runtime_share(data: pd.DataFrame) -> pd.Series:
     """Runtime fraction, or for metered heat, 1 where it exceeds 1 kW."""
     if data["runtime_frac"].notna().any():
@@ -223,12 +246,14 @@ def _night_segment(
 def nightly_averages(
     data: pd.DataFrame, settings: DesignSettings, exclude_anomalies: bool = False
 ) -> pd.DataFrame:
-    """One row per night in the record: its segment, averages, and length check.
+    """One row per night in the record: its segment, averages, and checks.
 
     Intervals without heat supplied, indoor, or outdoor temperature, and with
     ``exclude_anomalies`` those inside an exclusion window, are left out first.
-    ``dropped`` is "too short" for nights under the method's minimum length
-    and "" for complete nights, which go on to ``balance_point``.
+    ``heating_off_intervals`` counts those with a thermostat set to ``off`` or
+    ``cool``. ``dropped`` is "too short" for nights under the method's minimum length,
+    "heating off" for those with ``HEATING_OFF_INTERVALS`` or more switched
+    off, and "" for complete nights, which go on to ``balance_point``.
     """
     keep = data[REQUIRED].notna().all(axis=1)
     if exclude_anomalies:
@@ -238,24 +263,11 @@ def nightly_averages(
     usable = data.loc[keep]
     share = runtime_share(usable).to_numpy()
     times = usable.index.to_numpy()
-    start_offset, end_offset = (
-        _clock(settings.window_start),
-        _clock(settings.window_end),
-    )
-    crosses_midnight = end_offset <= start_offset
 
     rows = []
-    for day in pd.date_range(
-        data.index[0].normalize() - pd.Timedelta(days=1),
-        data.index[-1].normalize(),
-        freq="D",
-    ):
-        start = day + start_offset
-        end = (
-            day
-            + end_offset
-            + (pd.Timedelta(days=1) if crosses_midnight else TIMESTEP * 0)
-        )
+    for start, end in night_windows(
+        data.index[0], data.index[-1], settings.window_start, settings.window_end
+    ).itertuples(index=False):
         if start < data.index[0] or end > data.index[-1]:
             continue
         segment = _night_segment(times, share, start, end, settings.method)
@@ -266,10 +278,14 @@ def nightly_averages(
         runtime = float(np.nanmean(share[first : last + 1]))
         rows.append(
             {
-                "night": day,
+                "night": start.normalize(),
                 "start": rows_in.index[0],
                 "end": rows_in.index[-1],
                 "intervals": len(rows_in),
+                # Blank where system_setting is blank; those aren't counted.
+                "heating_off_intervals": int(
+                    (~rows_in["heating_enabled"]).fillna(False).sum()
+                ),
                 "runtime_frac": runtime,
                 "indoor_temp_c": rows_in["indoor_temp_c"].mean(),
                 "outdoor_temp_c": rows_in["outdoor_temp_c"].mean(),
@@ -286,8 +302,14 @@ def nightly_averages(
     if nightly.empty:
         return nightly
     nightly = nightly.set_index("night")
-    too_short = nightly["intervals"] < settings.min_intervals
-    nightly["dropped"] = np.where(too_short, "too short", "")
+    nightly["dropped"] = np.select(
+        [
+            nightly["intervals"] < settings.min_intervals,
+            nightly["heating_off_intervals"] >= HEATING_OFF_INTERVALS,
+        ],
+        ["too short", "heating off"],
+        default="",
+    )
     return nightly
 
 

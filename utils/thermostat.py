@@ -733,7 +733,7 @@ def plot_window(
 
     ``segments`` (with ``start``, ``end``, and ``dropped`` columns, as from
     ``utils.design_load.nightly_averages``) are shaded: complete nights in
-    light grey, nights too short to use hatched.
+    light grey, dropped nights hatched.
     """
     window = data.loc[(data.index >= start) & (data.index < end)]
     figure, (heat_axis, temp_axis) = plt.subplots(

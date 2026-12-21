@@ -46,7 +46,14 @@ for start in starts:
         continue
     break
 
-from utils.style import INDOOR_TEMP_COLOR, SETPOINT_COLOR, WIDE, apply_style
+from utils.design_load import design_settings, night_windows
+from utils.style import (
+    INDOOR_TEMP_COLOR,
+    NIGHT_WINDOW_COLOR,
+    SETPOINT_COLOR,
+    WIDE,
+    apply_style,
+)
 from utils.utils import (
     celsius_to_fahrenheit,
     fahrenheit_to_celsius,
@@ -67,6 +74,8 @@ files = thermostat_csv_files(int(house_id))
 if not files:
     message = f"No CSV files in {thermostat_dir(int(house_id))}"
     raise SystemExit(message)
+
+settings = design_settings(int(house_id))
 
 timestep_mins = 5
 timestep_secs = timestep_mins * 60
@@ -104,6 +113,21 @@ for index, path in enumerate(files):
     thermostat_number = path.stem.rsplit("_", 1)[-1]
     figure, axis = plt.subplots(figsize=WIDE)
     axis.set_title(f"House {int(house_id):05d}, thermostat {thermostat_number}")
+    nights = night_windows(
+        window.index[0],
+        window.index[-1],
+        settings.window_start,
+        settings.window_end,
+    )
+    for night_index, night in enumerate(nights.itertuples()):
+        axis.axvspan(
+            night.start,
+            night.end,
+            color=NIGHT_WINDOW_COLOR,
+            linewidth=0,
+            zorder=0,
+            label=None if night_index else "Night window",
+        )
     axis.plot(
         window.index,
         window["heat_setpoint_c"],
@@ -129,12 +153,13 @@ for index, path in enumerate(files):
     axis.legend(
         loc="upper center",
         bbox_to_anchor=(0.5, -0.15),
-        ncol=2,
+        ncol=3,
     )
     figure.tight_layout()
     plt.show()
     print(
         f"\n**Figure {index + 1}.** House {int(house_id):05d} thermostat "
-        f"{thermostat_number} indoor temperature vs heating setpoint"
+        f"{thermostat_number} indoor temperature vs heating setpoint. Shaded: night "
+        f"window, {settings.window_start} to {settings.window_end}."
     )
 ````

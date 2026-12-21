@@ -29,6 +29,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 
 # Quarto may run this notebook from its own folder, so locate the repo root
 # before importing project code.
@@ -62,6 +63,7 @@ from utils.thermostat import (
     plot_window,
 )
 from utils.design_load import (
+    HEATING_OFF_INTERVALS,
     MIN_FITTED_NIGHTS,
     RunOptions,
     analyze_house,
@@ -480,8 +482,8 @@ print(
     f"\n**Figure 1.** House {house_id:05d}, {start:%Y-%m-%d} to "
     f"{end - TIMESTEP:%Y-%m-%d}: {which}. Top: {series_text}. Bottom: indoor "
     "temperature, heating setpoint, and outdoor temperature. Light grey spans are "
-    "the extracted night segments (Section 6); hatched spans are nights too "
-    "short to use.\n"
+    "the extracted night segments (Section 6); hatched spans are dropped "
+    "nights.\n"
 )
 
 daily = daily_means(data)
@@ -500,7 +502,6 @@ if len(daily) >= 2:
 print("```{=typst}\n#pagebreak()\n```\n")
 print("## Nights used for the fit\n")
 window = f"{settings.window_start}–{settings.window_end}"
-hours = settings.min_intervals * 5 / 60
 if settings.method == "setback":
     print(
         f"House {house_id:05d} has a nighttime setback, so it uses the setback "
@@ -508,8 +509,7 @@ if settings.method == "setback":
         f"with its night window, {window}. "
         f"Each night starts at the first interval at or after {settings.window_start} "
         f"in which the heater is off, and runs to the first interval after "
-        f"{settings.window_end}. Nights shorter than {settings.min_intervals} "
-        f"intervals ({hours:.0f} h) are dropped.\n"
+        f"{settings.window_end}.\n"
     )
 else:
     print(
@@ -518,9 +518,15 @@ else:
         f"method with its night window, "
         f"{window}. Each night runs from the interval before the first heating "
         "cycle starts to the interval in which the last one starts, so it covers "
-        f"whole cycles. Nights shorter than {settings.min_intervals} intervals "
-        f"({hours:.0f} h) are dropped.\n"
+        "whole cycles.\n"
     )
+min_hours = settings.min_intervals * TIMESTEP / pd.Timedelta(hours=1)
+off_hours = HEATING_OFF_INTERVALS * TIMESTEP / pd.Timedelta(hours=1)
+print(
+    f"Nights shorter than {min_hours:.0f} h are dropped, and so are nights with a "
+    f"thermostat set to `off` or `cool` for {off_hours:.0f} h or more "
+    "(`system_setting`).\n"
+)
 print(
     "Each night's segment is averaged into one point. Intervals missing heat, "
     "indoor, or outdoor temperature"
@@ -546,10 +552,13 @@ def column_label(name: str) -> str:
     return "Both series" if name == "both" else HEAT_LABELS[name]
 
 
-too_short = int(nightly["dropped"].eq("too short").sum()) if not nightly.empty else 0
+dropped = nightly["dropped"] if not nightly.empty else pd.Series(dtype=str)
+too_short = int(dropped.eq("too short").sum())
+heating_off = int(dropped.eq("heating off").sum())
 rows = [
     ["Nights extracted", *(f"{len(nightly)}" for _ in series_to_fit)],
     ["Too short", *(f"{too_short}" for _ in series_to_fit)],
+    ["Heating off", *(f"{heating_off}" for _ in series_to_fit)],
     ["Complete nights", *(f"{len(complete_nights)}" for _ in series_to_fit)],
 ]
 if splits:

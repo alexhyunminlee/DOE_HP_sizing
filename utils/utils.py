@@ -181,9 +181,16 @@ def load_thermostat(path: Path, timestep_secs: float) -> pd.DataFrame:
     """One thermostat CSV, with temperatures in Celsius and a runtime fraction.
 
     The runtime fraction is seconds the heat stage ran divided by the length of
-    one timestep.
+    one timestep. A column the file lacks is blank.
     """
-    thermostat = pd.read_csv(path, parse_dates=["timestamp"])
+    columns = [
+        "timestamp",
+        "indoor_temp_f",
+        "outdoor_temp_f",
+        "heat_setpoint_f",
+        "heat_stage_1_sec",
+    ]
+    thermostat = pd.read_csv(path, parse_dates=["timestamp"]).reindex(columns=columns)
     return pd.DataFrame(
         {
             "indoor_temp_c": fahrenheit_to_celsius(

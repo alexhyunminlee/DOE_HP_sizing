@@ -52,6 +52,7 @@ EXCLUDED_COLOR = "grey"
 HISTOGRAM_COLOR = "lightskyblue"
 BOX_COLOR = "wheat"
 SPAN_COLOR = "lightgrey"
+NIGHT_WINDOW_COLOR = "mistyrose"
 
 # Colors of the quantities plotted in this repo.
 INDOOR_TEMP_COLOR = "blue"
