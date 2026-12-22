@@ -228,7 +228,7 @@ print(
 plot_histogram(
     settings.design_outdoor_temp_f, "Design outdoor temperature (°F)", digits=1
 )
-show(
+_ = show(
     f"Design outdoor temperature (`design_outdoor_temp_f`) of the {len(settings)} "
     "houses."
 )

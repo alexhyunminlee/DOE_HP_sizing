@@ -168,9 +168,35 @@ just thermostat-design-load-fit <house_id>  # one house
 
 The first saves `output/figures/thermostat_design_load_fit_all_houses.pdf`, each
 page titled with the house number, R², and nights fitted; the second saves
-`output/figures/thermostat_design_load_fit_house_<house_id>.png`, without a
-title. Both take the same two options. Houses whose heat series differ show the
+`output/figures/thermostat_design_load_fit.png`, without a title. Both take the same two options. Houses whose heat series differ show the
 low-fire series.
+
+To plot two days of each house's heating setpoint and indoor temperature, with
+the night segments kept for the 1R1C fit shaded:
+
+```sh
+just thermostat-data-selection                                 # every house, one page each
+just thermostat-data-selection <house_id>                      # one house
+just thermostat-data-selection <house_id> --start YYYY-MM-DD   # one house, from noon that day
+```
+
+The first saves `output/figures/thermostat_data_selection_all_houses.pdf`, each
+page titled with the house number and dates shown; the others save
+`output/figures/thermostat_data_selection.png`, without a title. Each figure covers 51 hours from noon, averaged over 15 minutes. Without
+`--start`, it starts at the noon before the first kept night that is followed by
+another kept night (low-fire series where the heat series differ).
+
+To plot each house's monthly bill heat supply against ΔT, split at the balance
+point τ* (the mean below it, a linear fit above it; `utils/bill.py`):
+
+```sh
+just bill-threshold-fit             # every house with a processed bill, one page each
+just bill-threshold-fit <house_id>  # one house
+```
+
+The first saves `output/figures/bill_threshold_fit_all_houses.pdf`, each page
+titled with the house number, τ*, and number of billing periods; the second
+saves `output/figures/bill_threshold_fit.png`, without a title.
 
 To plot histograms of the houses' construction year and conditioned floor area
 (m²) from `data/metadata/survey.csv`:
@@ -192,6 +218,26 @@ just heating-equipment
 
 This saves `output/figures/heating_output_histogram.png` and
 `output/figures/heating_type_pie.png`.
+
+To map the 2021 IECC climate zones of the contiguous United States with each
+house's city marked:
+
+```sh
+just climate-zone-map
+```
+
+This saves `output/figures/climate_zone_map.png`. It downloads the Esri base-map
+tiles, so it needs a network connection.
+
+To plot the number of houses in each IECC climate zone (the zone of the county
+at each house's city):
+
+```sh
+just climate-zone-pie               # 2021 IECC zones
+just climate-zone-pie --iecc 2015   # 2015 IECC zones
+```
+
+This saves `output/figures/climate_zone_pie.png`.
 
 To plot the number of participants at each stage of the study:
 
@@ -225,7 +271,7 @@ folder to get the latest version, then `just setup` again.
 
 ## Data
 
-All data are plain CSVs in `data/`. Known equipment and data anomalies are
+All data are plain CSVs in `data/`, except the map files in `data/geo/`. Known equipment and data anomalies are
 recorded house by house in [`data/anomalies.md`](data/anomalies.md). Read a
 house's entry before analyzing it.
 
@@ -492,6 +538,21 @@ Each `data/weather/thermostat/` file's temperature tracks its house's ecobee
 outdoor temperature closely (hourly correlation 0.96 or more, median 0.99),
 with no time shift.
 
+### `data/geo/`
+
+Map files, as published. `utils/location.py` reads them.
+
+| File                            | Source                                                                                                                                                     | Contents                                                                                                                                                                                                             |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ClimateZoneDataFiles.zip`      | PNNL, [Guide to Determining Climate Zone by County: Data Files](https://basc.pnnl.gov/guide-determining-climate-zone-county-data-files) (PNNL-33270, 2022) | `ClimateZones.shp`: one polygon per county (NAD83), with its 2015 and 2021 IECC zone number (`IECC15`, `IECC21`), moisture regime (`Moisture15`, `Moisture21`), and Building America climate region (`BA15`, `BA21`) |
+| `cb_2023_us_state_20m.zip`      | US Census Bureau, [2023 cartographic boundary files](https://www2.census.gov/geo/tiger/GENZ2023/shp/), states at 1:20,000,000                              | State outlines                                                                                                                                                                                                       |
+| `2023_Gaz_place_national.zip`   | US Census Bureau, [2023 Gazetteer files](https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2023_Gazetteer/), places                                | Every incorporated place and census-designated place, with its internal point (`INTPTLAT`, `INTPTLONG`)                                                                                                              |
+| `2023_Gaz_cousubs_national.zip` | US Census Bureau, [2023 Gazetteer files](https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2023_Gazetteer/), county subdivisions                   | Every county subdivision (townships and others), with its internal point                                                                                                                                             |
+
+Each house is located at the gazetteer internal point of its survey city
+(`house_locations` in `utils/location.py`), so houses in the same city share a
+location. House 00021 is placed at Pittsburgh, PA.
+
 ## Notebooks
 
 Quarto notebooks (`.qmd`) live under `notebooks/`. Rendering runs the Python in
@@ -626,6 +687,7 @@ something, run it again to confirm the tree is clean.
 | `data/utility_bill/`         | Per-house gas-bill CSVs, one folder per `house_id`.                                                                                            |
 | `data/weather/thermostat/`   | Hourly ERA5 weather per house, one file per `house_id`.                                                                                        |
 | `data/weather/utility_bill/` | Hourly ERA5 weather over each house's billing periods, one file per `house_id`.                                                                |
+| `data/geo/`                  | Climate-zone, state-outline, and gazetteer files for maps.                                                                                     |
 | `context/`                   | Research notes with sources: equipment specs, altitude rules, bill periods, bill units, and Manual J design temperatures (`context/sources/`). |
 | `utils/`                     | Python helpers for the notebooks (loading and combining data, altitude derate, time-zone checks, merging report PDFs).                         |
 | `notebooks/`                 | Quarto notebooks.                                                                                                                              |

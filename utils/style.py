@@ -79,6 +79,48 @@ DESIGN_FIT_INTERVAL_WIDTH = 5
 DESIGN_FIT_INTERVAL_ALPHA = 0.75
 DESIGN_FIT_DROP_WIDTH = 3
 
+# Climate-zone map (figures/climate_zone_map.py): fill of each 2021 IECC zone,
+# and the house pins.
+CLIMATE_ZONE_COLORS = {
+    1: "#d59dbb",
+    2: "#cc6667",
+    3: "#cc8869",
+    4: "#f6f484",
+    5: "#accc6f",
+    6: "#679bca",
+    7: "#a869ca",
+}
+PIN_COLOR = "#c82f10"
+PIN_SIZE = 120
+MAP_LABEL_COLOR = "dimgrey"  # city, country, and water labels
+ZONE_PIE_LABEL_SIZE = 32  # zone names outside the climate-zone pie
+ZONE_PIE_COUNT_SIZE = 30  # house counts inside its wedges
+
+# Thermostat data-selection figure (figures/thermostat_data_selection.py).
+DATA_SELECTION = (12, 8)  # inches
+DATA_SELECTION_SETPOINT_COLOR = "crimson"
+DATA_SELECTION_INDOOR_COLOR = "mediumblue"
+DATA_SELECTION_LINE_WIDTH = 3
+DATA_SELECTION_SPAN_COLOR = "lightpink"  # night segments fitted
+DATA_SELECTION_SPAN_ALPHA = 0.7
+DATA_SELECTION_LABEL_SIZE = 34  # y label and tick labels
+DATA_SELECTION_LEGEND_SIZE = 30
+
+# Utility-bill balance-point figure (figures/bill_threshold_fit.py).
+BILL_FIT = (15, 9)  # inches
+BILL_FIT_LAYOUT_PAD = 2.0  # tight_layout pad
+BILL_FIT_SAVE_PAD = 0.5  # inches around the saved image
+BILL_FIT_POINT_COLOR = "blue"
+BILL_FIT_POINT_SIZE = 100
+BILL_FIT_POINT_ALPHA = 0.6
+BILL_FIT_THRESHOLD_COLOR = "red"  # dashed τ* line and its label
+BILL_FIT_LOWER_COLOR = "green"  # mean below τ*
+BILL_FIT_UPPER_COLOR = "orange"  # linear fit above τ*
+BILL_FIT_LINE_WIDTH = 6
+BILL_FIT_LABEL_SIZE = 35  # axis labels and title
+BILL_FIT_TICK_SIZE = 30
+BILL_FIT_TEXT_SIZE = 40  # τ* label
+
 # Colors of the quantities plotted in this repo.
 INDOOR_TEMP_COLOR = "blue"
 SETPOINT_COLOR = "red"

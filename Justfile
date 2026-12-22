@@ -43,6 +43,14 @@ thermostat-design-load-r-squared *options: setup
 thermostat-design-load-fit *options: setup
     uv run --locked python -m figures.thermostat_design_load_fit {{ options }}
 
+# Plot two days of setpoint and indoor temperature with the fitted night segments shaded: every house to output/figures/thermostat_data_selection_all_houses.pdf, or one house (optionally from --start YYYY-MM-DD) to a PNG
+thermostat-data-selection *options: setup
+    uv run --locked python -m figures.thermostat_data_selection {{ options }}
+
+# Plot monthly bill heat supply against ΔT with the balance point τ*: every house to output/figures/bill_threshold_fit_all_houses.pdf, or one house to output/figures/bill_threshold_fit.png
+bill-threshold-fit *house_id: setup
+    uv run --locked python -m figures.bill_threshold_fit {{ house_id }}
+
 # Plot the construction-year and floor-area histograms to output/figures/
 metadata-histograms: setup
     uv run --locked python -m figures.metadata_histograms
@@ -50,6 +58,14 @@ metadata-histograms: setup
 # Plot the heating-output histogram and heating-type pie chart to output/figures/
 heating-equipment: setup
     uv run --locked python -m figures.heating_equipment
+
+# Map the IECC climate zones with each house's city to output/figures/climate_zone_map.png
+climate-zone-map: setup
+    uv run --locked python -m figures.climate_zone_map
+
+# Pie chart of houses per IECC climate zone to output/figures/climate_zone_pie.png; pass --iecc 2015 for the 2015 zones
+climate-zone-pie *options: setup
+    uv run --locked python -m figures.climate_zone_pie {{ options }}
 
 # Plot the number of participants at each study stage to output/figures/participant_progress.png
 participant-progress: setup
@@ -65,7 +81,8 @@ metadata-analysis: setup
     set -euo pipefail
     mkdir -p output
     uv run --locked quarto render notebooks/metadata_analysis.qmd --to typst --no-clean
-    mv notebooks/metadata_analysis.pdf output/metadata_analysis.pdf
+    mv output/notebooks/metadata_analysis.pdf output/metadata_analysis.pdf
+    rmdir output/notebooks 2>/dev/null || true
     echo ""
     echo "Done. The report is at: output/metadata_analysis.pdf"
 

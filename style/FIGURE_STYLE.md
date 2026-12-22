@@ -11,6 +11,8 @@ from that module instead of writing values by hand.
 | x–y scatter, with or without a fitted line | 10 × 10 (`SQUARE`)              |
 | Histogram, line plot, time series          | 10 × 6 (`WIDE`)                 |
 | Design-load fit                            | 12 × 8 (`DESIGN_FIT`)           |
+| Thermostat data selection                  | 12 × 8 (`DATA_SELECTION`)       |
+| Bill balance point                         | 15 × 9 (`BILL_FIT`)             |
 | Stacked panels                             | 10 wide, 5 per panel            |
 | One horizontal bar per item                | 10 wide, 0.75 per bar, plus 2.5 |
 
@@ -111,6 +113,22 @@ below that, so they never mark two series in the same figure.
   wedge per category, clockwise from the top, largest first, in the series
   color order at alpha 0.7 with black edges. A framed legend right of the
   pie gives each category's count and percentage at 25 pt.
+- **Climate-zone map** (`figures/climate_zone_map.py`): the contiguous United
+  States in Web Mercator, counties merged by 2021 IECC zone and filled with
+  `CLIMATE_ZONE_COLORS` (zone 1 #d59dbb, 2 #cc6667, 3 #cc8869, 4 #f6f484,
+  5 #accc6f, 6 #679bca, 7 #a869ca), white state borders 0.6 wide. Each house
+  city is a pin: a black stem (width 2) rising from the location to a #c82f10
+  circle (size 120, black edge). Under the zones is the Esri World Light Gray
+  Canvas base map (zoom 5), with its attribution at 10 pt in the lower left.
+  Selected cities are dimgrey dots (size 25, white edge) labelled at 16 pt,
+  and "UNITED STATES" is letter-spaced at 18 pt; labels are dimgrey with a
+  white halo (width 3), each city label placed beside its dot where it covers
+  the fewest pins. A framed legend of the zones at 25 pt sits in space added
+  east of the map. No axes; Times New Roman.
+- **Climate-zone pie** (`figures/climate_zone_pie.py`): `SQUARE`, one wedge
+  per zone counterclockwise from the top in zone order, filled with
+  `CLIMATE_ZONE_COLORS` without edges. Zone names outside the wedges at 32 pt
+  and house counts inside at 30 pt, black. Times New Roman.
 - **Funnel** (`figures/participant_progress.py`): one centered horizontal bar
   per stage, width proportional to its count, in #e6b209 without an edge,
   joined to the next bar by a trapezoid in the same color at alpha 0.5. Each
@@ -125,6 +143,21 @@ below that, so they never mark two series in the same figure.
   and a 30 pt darkorange label `Design ΔT = …°C` halfway up that line, on its
   left. No grid, legend, or statistics box. y from 0 to the first tick at or
   above the highest point and the interval's upper end; `tight_layout` pad 2.
+- **Thermostat data selection** (`figures/thermostat_data_selection.py`): its
+  own text and marks, set by the `DATA_SELECTION_*` constants. Times New Roman;
+  y label and tick labels 34 pt, legend 30 pt. Heating setpoint in crimson and
+  indoor temperature in mediumblue, width 3. Fitted night segments shaded
+  lightpink at alpha 0.7. x ticks at 00:00 and 12:00 (`%H:%M`), rotated 30°;
+  y ticks to one decimal, at most 8 intervals. Two-column legend below the
+  axes, opaque frame. No grid.
+- **Bill balance point** (`figures/bill_threshold_fit.py`): its own text and
+  marks, set by the `BILL_FIT_*` constants. Times New Roman; axis labels and
+  title 35 pt, tick labels 30 pt. Blue points, size 100, alpha 0.6. A red dashed
+  line (width 6) at τ*, labelled `τ* = …°C` at 40 pt in red, rotated 90°, just
+  left of the line and centred at 0.8 of the y-axis top. A green line (width 6)
+  at the mean of the periods at or below τ*, and an orange linear fit (width 6)
+  from τ* to the highest ΔT. No grid or legend; `tight_layout` pad 2; saved
+  with 0.5 in padding.
 - **Bar chart of counts** (`plot_counts`): one vertical bar per category in
   lightskyblue, each labeled with its count; grid on the value axis only.
 - **Scatter with a fit**: blue points, red fitted line, and the fit equation,

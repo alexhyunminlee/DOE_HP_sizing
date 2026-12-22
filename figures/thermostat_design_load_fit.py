@@ -4,7 +4,7 @@
 ``output/figures/thermostat_design_load_fit_all_houses.pdf``, each titled with
 the house number, R², and number of nights fitted.
 ``just thermostat-design-load-fit <house_id>`` saves that house's figure,
-without a title, to ``output/figures/thermostat_design_load_fit_house_<id>.png``.
+without a title, to ``output/figures/thermostat_design_load_fit.png``.
 Both take ``--exclude-anomalies`` and ``--exclude-small-samples`` as in
 ``just thermostat-design-load``.
 
@@ -176,7 +176,7 @@ def main(arguments: list[str]) -> None:
         )
         if series is None or series.fit is None:
             sys.exit(f"House {house_id} has no 1R1C fit.")
-        output = OUTPUT_DIR / f"thermostat_design_load_fit_house_{house_id}.png"
+        output = OUTPUT_DIR / "thermostat_design_load_fit.png"
         figure = plot_design_load_fit(series)
         figure.savefig(output)
         plt.close(figure)
