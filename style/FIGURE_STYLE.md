@@ -10,6 +10,7 @@ from that module instead of writing values by hand.
 | ------------------------------------------ | ------------------------------- |
 | x–y scatter, with or without a fitted line | 10 × 10 (`SQUARE`)              |
 | Histogram, line plot, time series          | 10 × 6 (`WIDE`)                 |
+| Design-load fit                            | 12 × 8 (`DESIGN_FIT`)           |
 | Stacked panels                             | 10 wide, 5 per panel            |
 | One horizontal bar per item                | 10 wide, 0.75 per bar, plus 2.5 |
 
@@ -59,8 +60,8 @@ reports embed figures as vector graphics.
 
 ## Colors
 
-Matplotlib named colors. Series take colors in this order: blue, orange, red,
-purple, seagreen.
+Matplotlib named colors, and hex codes for the funnel. Series take colors in
+this order: blue, orange, red, purple, seagreen.
 
 | Color        | Use                                                                                            |
 | ------------ | ---------------------------------------------------------------------------------------------- |
@@ -75,6 +76,8 @@ purple, seagreen.
 | wheat        | Statistics boxes, box-plot boxes                                                               |
 | lightgrey    | Shaded time spans                                                                              |
 | mistyrose    | Night windows                                                                                  |
+| #e6b209      | Funnel bars; connectors in the same color at alpha 0.5                                         |
+| #2a3f5f      | Funnel stage labels                                                                            |
 
 Colors in the same figure differ by at least ΔE 8 (OKLab × 100) under
 simulated protanopia, deuteranopia, and tritanopia. Seagreen and grey fall
@@ -97,6 +100,31 @@ below that, so they never mark two series in the same figure.
   corner where it clears the bars with the least added height (the side away
   from the median when both are equal): at the top of the axes when the box
   plot leaves that corner free, otherwise below the box plot.
+- **Histogram without a box plot** (`plot_plain_histogram`, used by
+  `figures/metadata_histograms.py`): bins spanning the data's range, bar
+  heights in counts, y axis to 1.3 times the tallest bar, y label `Count`, no
+  title. A statistics box lists count, mean, median, Q1, and Q3, one per line,
+  in the upper corner on the side away from the median, with its text aligned
+  to that side. `figures/metadata_histograms.py` sets the font to Times New
+  Roman (`PAPER_FONT`).
+- **Pie chart** (`plot_pie`, used by `figures/heating_equipment.py`): one
+  wedge per category, clockwise from the top, largest first, in the series
+  color order at alpha 0.7 with black edges. A framed legend right of the
+  pie gives each category's count and percentage at 25 pt.
+- **Funnel** (`figures/participant_progress.py`): one centered horizontal bar
+  per stage, width proportional to its count, in #e6b209 without an edge,
+  joined to the next bar by a trapezoid in the same color at alpha 0.5. Each
+  count is written in the bar, 25 pt, black; stage names are the y tick
+  labels in #2a3f5f. No axes, grid, or frame.
+- **Design-load fit** (`figures/thermostat_design_load_fit.py`): its own text
+  and marks, set by the `DESIGN_FIT_*` constants. Times New Roman; axis
+  labels, tick labels, and title 35 pt. tab:blue points, size 30, opaque. Red
+  1R1C line (width 2) and 95% prediction band (alpha 0.2) across the whole x
+  range. At the design ΔT, a darkorange interval with caps (width 5, alpha
+  0.75), a darkorange dashed line (width 3) from the x axis to its lower end,
+  and a 30 pt darkorange label `Design ΔT = …°C` halfway up that line, on its
+  left. No grid, legend, or statistics box. y from 0 to the first tick at or
+  above the highest point and the interval's upper end; `tight_layout` pad 2.
 - **Bar chart of counts** (`plot_counts`): one vertical bar per category in
   lightskyblue, each labeled with its count; grid on the value axis only.
 - **Scatter with a fit**: blue points, red fitted line, and the fit equation,

@@ -15,8 +15,8 @@ that are in `context/altitude_derating.md`.
 - **On-delay.** Most `on_delay` values are brand defaults, not model-specific:
   Carrier/Bryant/Payne/ICP family 35 s, Trane/American Standard 20 s, Rheem
   33 s, Goodman/Daikin 25 s, Lennox family 38 s, York family 21 s. Houses 3
-  (GE, 29 s), 14 (Nordyne, 45 s), and 75 (Heat Controller, 29 s) have their
-  own values. House 54 (Nordyne) has none; the analysis uses 35 s.
+  (GE, 29 s), 14 (Nordyne, 45 s), 74 (Carrier, 45 s), and 75 (Heat
+  Controller, 29 s) have their own values. House 54 (Nordyne) has none; the analysis uses 35 s.
 
 ## What `equipment.csv` holds
 
@@ -28,9 +28,9 @@ Elevation is `elevation_ft` in `data/metadata/survey.csv`.
 
 - **Stages.** `stage_1_*` is the single stage, or low fire on a two-stage
   furnace. `stage_2_*` is high fire.
-- **Modulating furnace.** House 26's furnace modulates. Its stage 1 columns
-  hold the minimum rate and stage 2 the maximum, and `furnace_stages` is
-  `modulating`.
+- **Modulating furnaces.** The furnaces of houses 26 and 74 modulate. Their
+  stage 1 columns hold the minimum rate and stage 2 the maximum, and
+  `furnace_stages` is `modulating`.
 - **Rated values only.** All capacities are sea-level ratings (valid to
   2,000 ft).
 
@@ -121,10 +121,11 @@ are listed below the table.
 | 71    | Trane S8X1B060M4PSCAAF1 (2 units)           | 60,000         | 48,700         | 0.80  | confirmed  | Unit 1 serves thermostats 1 and 2; unit 2 serves thermostat 3.                                                                                                                                                        | S38      |
 | 72    | Trane TUX100R948V2                          | 65,000/100,000 | 60,000/93,000  | 0.93  | unverified | Model not found (Trane two-stage condensing line).                                                                                                                                                                    |          |
 | 73    | Ducane 96G1UH070BE12                        | 66,000         | 64,000         | 0.96  | partly     | Listings give 63,000–63,900 output, against 64,000 here.                                                                                                                                                              | S32      |
+| 74    | Carrier 59MN7A080V17--14                    | 32,000–80,000  | 31,000–78,000  | 0.974 | partly     | Modulating: 31,000 output at minimum fire to 78,000 at full fire. Output and AFUE confirmed; input not listed in the source.                                                                                          | S49      |
 | 75    | Heat Controller GHI125DH                    | 125,000        | 100,000        | 0.80  | unverified | Model not found.                                                                                                                                                                                                      |          |
 
 House 23 has electric resistance heat, so it has no rated equipment. House 74
-has no thermostat data and isn't in `equipment.csv`.
+has no thermostat data; its `thermostat_id` is blank.
 
 ## Sources
 
@@ -177,6 +178,7 @@ manufacturer.
 - S45: York PCG6 installation manual 5285473-UIM-E-1217, Table 9, <https://www.manualslib.com/manual/1357250/York-Pcg6b42.html>
 - S47: Rheem R92PA1151524MSA listing, <https://test1api.wolseleyexpress.com/en/RHER92PA1151524MSA>
 - S48: Trane/American Standard Installer's Guide 18-CD29D1-9 (AUH1/ADH1), <https://inspectapedia.com/heat/American-Standard-AUH1-ADH1-Trane-Series-Furnace-Installation-Manual.pdf>
+- S49: Carrier 59MN7A product data, catalog no. 59MN7A---08PD, <https://www.shareddocs.com/hvac/docs/1009/Public/03/59MN7A-08PD.pdf>
 
 When editing this file, use house, thermostat, and unit numbers only. Never
 write people's names, the private house keys, or addresses here.

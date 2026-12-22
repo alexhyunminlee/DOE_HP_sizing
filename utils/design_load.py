@@ -15,7 +15,8 @@ The pipeline has five steps:
 5. ``predict_design_load``: extrapolate the fit to the design ΔT with a 95%
    prediction interval.
 
-``analyze_house`` runs steps 2-5 for each heat series, and
+``analyze_house`` runs steps 2-5 for each heat series, ``analyze_house_id``
+runs every step for one house, and
 ``design_load_results`` runs every step for a list of houses and gives one row
 per house. ``RunOptions`` holds
 the options of ``just thermostat-design-load``; with ``--exclude-small-samples``,
@@ -576,6 +577,21 @@ def analyze_house(
     return HouseAnalysis(settings.house_id, settings, nightly, series)
 
 
+def analyze_house_id(house_id: int, exclude_anomalies: bool = False) -> HouseAnalysis:
+    """``analyze_house`` for one house, from its data and settings.
+
+    Fits the low-fire and high-fire series when the house's heating stage is
+    unlogged, otherwise one series named "both".
+    """
+    house = load_house(house_id)
+    series_to_fit = (
+        dict(HEAT_SERIES) if house.stage_unlogged else {"both": HEAT_SERIES["low fire"]}
+    )
+    return analyze_house(
+        house.data, design_settings(house_id), series_to_fit, exclude_anomalies
+    )
+
+
 def design_load_house_ids() -> list[int]:
     """Every house with equipment specs and a thermostat folder."""
     return [
@@ -602,16 +618,8 @@ def design_load_results(
     options = RunOptions() if options is None else options
     rows = []
     for house_id in house_ids:
-        house = load_house(house_id)
-        settings = design_settings(house_id)
-        series_to_fit = (
-            dict(HEAT_SERIES)
-            if house.stage_unlogged
-            else {"both": HEAT_SERIES["low fire"]}
-        )
-        analysis = analyze_house(
-            house.data, settings, series_to_fit, options.exclude_anomalies
-        )
+        analysis = analyze_house_id(house_id, options.exclude_anomalies)
+        settings = analysis.settings
         low = analysis.series.get("low fire", analysis.series.get("both"))
         high = analysis.series.get("high fire", low)
         row = {

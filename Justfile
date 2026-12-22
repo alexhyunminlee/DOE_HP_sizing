@@ -39,6 +39,22 @@ thermostat-design-load house_id *options: setup
 thermostat-design-load-r-squared *options: setup
     uv run --locked python -m figures.thermostat_design_load_r_squared {{ options }}
 
+# Plot each house's 1R1C fit to output/figures/ (all houses to one PDF, or one house to a PNG)
+thermostat-design-load-fit *options: setup
+    uv run --locked python -m figures.thermostat_design_load_fit {{ options }}
+
+# Plot the construction-year and floor-area histograms to output/figures/
+metadata-histograms: setup
+    uv run --locked python -m figures.metadata_histograms
+
+# Plot the heating-output histogram and heating-type pie chart to output/figures/
+heating-equipment: setup
+    uv run --locked python -m figures.heating_equipment
+
+# Plot the number of participants at each study stage to output/figures/participant_progress.png
+participant-progress: setup
+    uv run --locked python -m figures.participant_progress
+
 # Render one house's utility-bill report to output/house_#####/. Usage: just bill-eda 1
 bill-eda house_id: setup
     @just _render-bill {{ house_id }} eda

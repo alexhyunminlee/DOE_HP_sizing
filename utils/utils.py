@@ -11,6 +11,7 @@ import pandas as pd
 # Unit conversions.
 BTUH_TO_KW = 0.000293071
 KW_TO_BTUH = 1 / BTUH_TO_KW
+SQFT_TO_M2 = 0.09290304
 
 
 def first_complete_window(

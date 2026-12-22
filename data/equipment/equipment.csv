@@ -82,4 +82,5 @@ house_id,thermostat_id,equipment_id,heating_type,equipment_type,manufacturer,mod
 71,3,2,natural_gas_furnace,gas_furnace,Trane,S8X1B060M4PSCAAF1,1,60000,48700,,,0.8,20,
 72,1,1,natural_gas_furnace,gas_furnace,Trane,TUX100R948V2,2,65000,60000,100000,93000,0.93,20,
 73,1,1,natural_gas_furnace,gas_furnace,Ducane,96G1UH070BE12,1,66000,64000,,,0.96,38,
+74,,1,natural_gas_furnace,gas_furnace,Carrier,59MN7A080V17--14,modulating,32000,31000,80000,78000,0.974,45,
 75,1,1,natural_gas_furnace,gas_furnace,Heat Controller,GHI125DH,1,125000,100000,,,0.8,29,

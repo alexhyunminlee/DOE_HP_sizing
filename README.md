@@ -158,6 +158,51 @@ just thermostat-design-load-r-squared
 This saves `output/figures/thermostat_design_load_r_squared.png` and takes the same two
 options.
 
+To plot each house's nightly heat supply against ΔT, with the 1R1C fit, its 95%
+prediction band, and the prediction interval at the design ΔT:
+
+```sh
+just thermostat-design-load-fit             # every fitted house, one page each
+just thermostat-design-load-fit <house_id>  # one house
+```
+
+The first saves `output/figures/thermostat_design_load_fit_all_houses.pdf`, each
+page titled with the house number, R², and nights fitted; the second saves
+`output/figures/thermostat_design_load_fit_house_<house_id>.png`, without a
+title. Both take the same two options. Houses whose heat series differ show the
+low-fire series.
+
+To plot histograms of the houses' construction year and conditioned floor area
+(m²) from `data/metadata/survey.csv`:
+
+```sh
+just metadata-histograms
+```
+
+This saves `output/figures/construction_year_histogram.png` and
+`output/figures/floor_area_histogram.png`.
+
+To plot a histogram of each house's rated heating output (kW, summed over its
+units at their highest rate) and a pie chart of the houses' heating types,
+from `data/equipment/equipment.csv`:
+
+```sh
+just heating-equipment
+```
+
+This saves `output/figures/heating_output_histogram.png` and
+`output/figures/heating_type_pie.png`.
+
+To plot the number of participants at each stage of the study:
+
+```sh
+just participant-progress
+```
+
+This saves `output/figures/participant_progress.png`. Its "Data received" count
+is the houses with thermostat data and/or a processed bill (`data.csv`); the
+other stages are counts set in `figures/participant_progress.py`.
+
 To plot the metadata of all houses (floor area, construction year, elevation,
 floors, states, heating equipment, and design-load settings):
 
@@ -363,7 +408,7 @@ and the manufacturer's rated (sea-level) values.
 
 | Column                                      | Meaning                                                                                                                            |
 | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `house_id`, `thermostat_id`                 | House number and thermostat number (`data_thermostat_<n>.csv`)                                                                     |
+| `house_id`, `thermostat_id`                 | House number and thermostat number (`data_thermostat_<n>.csv`); thermostat number blank for house 00074 (no thermostat data)       |
 | `equipment_id`                              | Heating unit number within the house                                                                                               |
 | `heating_type`                              | `natural_gas_furnace`, `propane_furnace` (house 00059), or `electric_resistance`                                                   |
 | `equipment_type`                            | `gas_furnace` or `packaged_gas_electric` (a rooftop or ground unit with gas heat and air conditioning)                             |

@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 from matplotlib import font_manager
 from matplotlib.axes import Axes
+from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
 
@@ -54,6 +55,29 @@ HISTOGRAM_COLOR = "lightskyblue"
 BOX_COLOR = "wheat"
 SPAN_COLOR = "lightgrey"
 NIGHT_WINDOW_COLOR = "mistyrose"
+# Funnel charts: bars, the connectors between them (bar color at this alpha),
+# and stage labels.
+FUNNEL_COLOR = "#e6b209"
+FUNNEL_CONNECTOR_ALPHA = 0.5
+FUNNEL_LABEL_COLOR = "#2a3f5f"
+
+# Font of the figures in figures/ that set their own text.
+PAPER_FONT = "Times New Roman"
+
+# Design-load fit figure (figures/thermostat_design_load_fit.py): its own size,
+# font, and marks.
+DESIGN_FIT = (12, 8)  # inches
+DESIGN_FIT_LAYOUT_PAD = 2.0  # tight_layout pad
+DESIGN_FIT_FONT = PAPER_FONT
+DESIGN_FIT_LABEL_SIZE = 35  # axis labels, tick labels, and title
+DESIGN_FIT_TEXT_SIZE = 30  # design ΔT label
+DESIGN_FIT_POINT_SIZE = 30
+DESIGN_FIT_POINT_COLOR = "tab:blue"
+DESIGN_FIT_COLOR = "red"  # fitted line and prediction band
+DESIGN_FIT_INTERVAL_COLOR = "darkorange"  # design interval, drop line, label
+DESIGN_FIT_INTERVAL_WIDTH = 5
+DESIGN_FIT_INTERVAL_ALPHA = 0.75
+DESIGN_FIT_DROP_WIDTH = 3
 
 # Colors of the quantities plotted in this repo.
 INDOOR_TEMP_COLOR = "blue"
@@ -303,5 +327,80 @@ def plot_histogram(
             zorder=5,
             clip_on=False,
         )
+    figure.tight_layout()
+    return figure
+
+
+def plot_plain_histogram(
+    values: pd.Series,
+    xlabel: str,
+    bins: int = 15,
+    xlim: tuple[float, float] | None = None,
+    digits: int = 2,
+) -> Figure:
+    """Histogram with a statistics box and no box plot.
+
+    The bins span the data's range; the y axis runs to 1.3 times the tallest
+    bar. The statistics box (count, mean, median, Q1, Q3, one per line) sits
+    in the upper corner on the side of the x axis away from the median, with
+    its text aligned to that side.
+    """
+    data = pd.Series(values).dropna().astype(float)
+    figure, axis = plt.subplots(figsize=WIDE)
+    counts, _, _ = axis.hist(
+        data, bins=bins, color=HISTOGRAM_COLOR, alpha=BAR_ALPHA, edgecolor="black"
+    )
+    if xlim is not None:
+        axis.set_xlim(xlim)
+    axis.set_ylim(0, float(counts.max()) * 1.3)
+    axis.set_xlabel(xlabel)
+    axis.set_ylabel("Count")
+    q1, median, q3 = (float(np.percentile(data, p)) for p in (25, 50, 75))
+    x_low, x_high = axis.get_xlim()
+    side = "left" if median > (x_low + x_high) / 2 else "right"
+    axis.text(
+        0.02 if side == "left" else 0.98,
+        _STATS_TOP_FREE,
+        f"Count: {len(data)}\n"
+        f"Mean: {data.mean():.{digits}f}\n"
+        f"Median: {median:.{digits}f}\n"
+        f"Q1: {q1:.{digits}f}\n"
+        f"Q3: {q3:.{digits}f}",
+        transform=axis.transAxes,
+        horizontalalignment=side,
+        verticalalignment="top",
+        fontsize=HISTOGRAM_STATS_SIZE,
+        bbox=STATS_BOX,
+        zorder=6,
+    )
+    figure.tight_layout()
+    return figure
+
+
+def plot_pie(counts: pd.Series) -> Figure:
+    """Pie chart of category counts, with a legend of counts and shares.
+
+    Wedges run clockwise from the top in the order of ``counts``, filled in
+    ``SERIES_COLORS`` order at ``BAR_ALPHA`` with black edges, like histogram
+    bars. The legend, right of the pie, gives each category's count and
+    percentage of the total.
+    """
+    total = int(counts.sum())
+    figure, axis = plt.subplots(figsize=WIDE)
+    wedges, _ = axis.pie(
+        counts,
+        colors=[to_rgba(color, BAR_ALPHA) for color in SERIES_COLORS[: len(counts)]],
+        startangle=90,
+        counterclock=False,
+        wedgeprops={"edgecolor": "black", "linewidth": 1},
+    )
+    axis.legend(
+        wedges,
+        [f"{name}: {count} ({count / total:.1%})" for name, count in counts.items()],
+        loc="center left",
+        bbox_to_anchor=(1.0, 0.5),
+        fontsize=TICK_SIZE,
+    )
+    axis.set_aspect("equal")
     figure.tight_layout()
     return figure
