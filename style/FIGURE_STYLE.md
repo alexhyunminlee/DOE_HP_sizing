@@ -9,6 +9,7 @@ from that module instead of writing values by hand.
 | Figure                                     | Size (inches)                   |
 | ------------------------------------------ | ------------------------------- |
 | x–y scatter, with or without a fitted line | 10 × 10 (`SQUARE`)              |
+| Two x–y scatters side by side              | 20 × 10 (`SQUARE_PAIR`)         |
 | Histogram, line plot, time series          | 10 × 6 (`WIDE`)                 |
 | Design-load fit                            | 12 × 8 (`DESIGN_FIT`)           |
 | Thermostat data selection                  | 12 × 8 (`DATA_SELECTION`)       |
@@ -143,6 +144,11 @@ below that, so they never mark two series in the same figure.
   and a 30 pt darkorange label `Design ΔT = …°C` halfway up that line, on its
   left. No grid, legend, or statistics box. y from 0 to the first tick at or
   above the highest point and the interval's upper end; `tight_layout` pad 2.
+- **Bill design load** (`plot_bill_design_load` in `utils/bill_design_load.py`):
+  two panels with the same axis limits, titled "Analytical" and "Bayesian
+  bootstrap". Both show the fitted billing periods, the periods left out (grey,
+  hollow), the 1R1C line, and an orange interval at the design ΔT. The
+  prediction band is on the analytical panel only. Legends below the axes.
 - **Thermostat data selection** (`figures/thermostat_data_selection.py`): its
   own text and marks, set by the `DATA_SELECTION_*` constants. Times New Roman;
   y label and tick labels 34 pt, legend 30 pt. Heating setpoint in crimson and

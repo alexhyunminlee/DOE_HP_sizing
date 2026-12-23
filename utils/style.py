@@ -20,6 +20,7 @@ from utils.utils import project_root
 
 # Figure sizes (inches).
 SQUARE = (10, 10)  # x-y scatter plots
+SQUARE_PAIR = (20, 10)  # two x-y scatter plots side by side
 WIDE = (10, 6)  # histograms, line plots, time series
 WIDTH = 10
 PANEL_HEIGHT = 5  # per panel, for stacked panels

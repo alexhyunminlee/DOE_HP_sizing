@@ -72,4 +72,5 @@ house_id,method,window_start,window_end,design_indoor_temp_f,design_outdoor_temp
 00071,setback,22:30,08:00,70.0,26.0,"Georgia: Marietta, Dobbins AFB",2024-01-08 08:00,2024-01-08 10:00,indoor_unrepresentative
 00072,setback,19:00,11:00,70.0,-4.0,Iowa: Cedar Rapids Municipal AP,,,
 00073,setback,19:00,11:00,70.0,2.0,"Illinois: Champaign, Urbana",,,
+00074,,,,70.0,6.0,Indiana: Indianapolis IAP,,,
 00075,setback,19:00,11:00,70.0,4.0,Michigan: Mount Pleasant,,,

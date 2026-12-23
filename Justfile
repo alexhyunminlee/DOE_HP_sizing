@@ -75,6 +75,10 @@ participant-progress: setup
 bill-eda house_id: setup
     @just _render-bill {{ house_id }} eda
 
+# Estimate a house's heating design load from its utility bills to output/house_#####/. Usage: just bill-design-load 1; option --exclude-small-samples
+bill-design-load house_id *options: setup
+    @just _render-bill {{ house_id }} design_load {{ options }}
+
 # Plot the house, equipment, and design-load metadata to output/metadata_analysis.pdf
 metadata-analysis: setup
     #!/usr/bin/env bash
@@ -170,9 +174,20 @@ _render-house house_id notebook *options:
     fi
 
 # Render notebooks/bill/<notebook>.qmd for one house to output/house_#####/house_#####_bill_<notebook>.pdf
-_render-bill house_id notebook:
+_render-bill house_id notebook *options:
     #!/usr/bin/env bash
     set -euo pipefail
+    # Read by utils.design_load.RunOptions.
+    export EXCLUDE_SMALL_SAMPLES=0
+    for option in {{ options }}; do
+        case "$option" in
+            --exclude-small-samples) EXCLUDE_SMALL_SAMPLES=1 ;;
+            *)
+                echo "Unknown option: $option (use --exclude-small-samples)" >&2
+                exit 1
+                ;;
+        esac
+    done
     house="house_$(printf '%05d' {{ house_id }})"
     mkdir -p "output/$house"
     HOUSE_ID={{ house_id }} uv run --locked quarto render notebooks/bill/{{ notebook }}.qmd --to typst --no-clean -M "subtitle:House $(printf '%05d' {{ house_id }})"

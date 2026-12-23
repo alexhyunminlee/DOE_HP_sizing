@@ -266,6 +266,17 @@ just bill-eda 1
 
 This saves `output/house_00001/house_00001_bill_eda.pdf`.
 
+To estimate one house's heating design load from its utility bills:
+
+```sh
+just bill-design-load 1
+```
+
+This saves `output/house_00001/house_00001_bill_design_load.pdf`. With
+`--exclude-small-samples` after the house number, a house with less than a year
+of bills (fewer than 360 billed days) gets no design load. The report states
+whether the option was used.
+
 If you come back later and the repo has changed, run `git pull` inside the
 folder to get the latest version, then `just setup` again.
 
@@ -316,8 +327,8 @@ out of analysis.
 | Column                             | Meaning                                                                                                                                                                                                               |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `house_id`                         | Zero-padded five-digit house ID                                                                                                                                                                                       |
-| `method`                           | `setback` (the house lowers its setpoint at night; 60 houses) or `constant_setpoint` (it doesn't; 14 houses, including the metered house 00023)                                                                       |
-| `window_start`, `window_end`       | The night window, local time (`HH:MM`), set per house to cover its night schedule. A window that ends earlier in the day than it starts runs past midnight                                                            |
+| `method`                           | `setback` (the house lowers its setpoint at night; 60 houses) or `constant_setpoint` (it doesn't; 14 houses, including the metered house 00023). Blank for house 00074, which has no thermostat                       |
+| `window_start`, `window_end`       | The night window, local time (`HH:MM`), set per house to cover its night schedule. A window that ends earlier in the day than it starts runs past midnight. Blank for house 00074                                     |
 | `design_indoor_temp_f`             | Indoor design temperature, °F: 70 °F, the Manual J heating value                                                                                                                                                      |
 | `design_outdoor_temp_f`            | Outdoor design temperature, °F: the Manual J Table 1A 99% heating dry-bulb temperature of the station in `design_outdoor_station`                                                                                     |
 | `design_outdoor_station`           | Manual J Table 1A weather station in or near the house's city, as `State: Station` (Table 1A state heading and station name as printed). Source and station values: `context/sources/manual_j_design_temperatures.md` |
@@ -566,12 +577,14 @@ re-executes the code, so new data show up without editing the notebooks.
 | `notebooks/thermostat/design_load_summary.qmd` | Summary of the houses in one `just thermostat-design-load all` run, placed first in the combined PDF: R² histogram, interpolated and extrapolated houses, and results by house.                                                                                                                                                                                                                                                                |
 | `notebooks/metadata_analysis.qmd`              | Metadata of all houses: histograms of conditioned floor area, construction year, elevation, rated heating output, AFUE, and design outdoor temperature; bar charts of floors and furnace staging; houses per state; rated heating output against floor area.                                                                                                                                                                                   |
 | `notebooks/bill/eda.qmd`                       | Utility-bill exploration for one house. Joins each billing period to the mean thermostat indoor temperature (or 70 °F if `data_thermostat_1.csv` is missing) and ERA5 `outdoor_temp_c` from `data/weather/utility_bill/`, finds the $\Delta T$ threshold that splits baseload from heating months, and plots monthly average heat supply against $\Delta T$.                                                                                   |
+| `notebooks/bill/design_load.qmd`               | Heating design load for one house from its utility bills. Fits the 1R1C model to the billing periods above the $\Delta T$ threshold, and plots the 95% prediction interval and the 95% Bayesian bootstrap confidence interval at the design condition side by side (see below).                                                                                                                                                                |
 
 The per-house thermostat and bill notebooks read the house number from the
 `HOUSE_ID` environment variable (set for you by `just thermostat-eda <id>`,
-`just thermostat-design-load <id>`, and `just bill-eda <id>`). The design-load
+`just thermostat-design-load <id>`, `just bill-eda <id>`, and
+`just bill-design-load <id>`). The design-load
 summary reads the houses of the run from `HOUSE_IDS`. The design-load
-notebooks read their options from `EXCLUDE_ANOMALIES` and
+notebooks for thermostat data read their options from `EXCLUDE_ANOMALIES` and
 `EXCLUDE_SMALL_SAMPLES` (`1` turns an option on). The thermostat EDA shows each
 thermostat CSV on its own page; the design-load notebook combines them.
 
@@ -651,6 +664,35 @@ averages, using the house's method, night window, and design temperatures in
 - **Small samples.** With `--exclude-small-samples`, a house with fewer than 30
   nights fitted (`MIN_FITTED_NIGHTS` in `utils/design_load.py`) gets no design
   load.
+
+### Design load from utility bills
+
+`utils/bill_design_load.py` estimates each house's design load from its billing
+periods, using the design temperatures in
+`data/metadata/design_load_settings.csv`:
+
+- **Periods.** `start_date` to `end_date`, except in houses with `date_raw`.
+  There, each period runs from the previous source date to the day before its
+  own: for month labels, the calendar month before the label (house 00056: the
+  labelled month). Periods not covered by the house's weather file are left out.
+- **Selection.** Periods whose mean ΔT is above the balance point τ* are
+  fitted. τ* is found as in `notebooks/bill/eda.qmd`.
+- **Heat supply.** `consumption_btu` × equipment efficiency, divided by the
+  period's hours. Efficiency is the mean of the rated AFUE and rated output ÷
+  rated input (`utils.equipment.equipment_efficiency`). House 00003 has no rated
+  AFUE, so its efficiency is rated output ÷ rated input.
+- **ΔT.** Mean indoor temperature minus hourly outdoor temperature, with each
+  hour floored at zero, averaged over the period.
+- **Fit.** Heat supply = UA × ΔT − internal gains, by least squares with both
+  coefficients non-negative.
+- **95% prediction interval.** The same formula as for the thermostat data.
+- **95% confidence interval.** Bayesian bootstrap: 10,000 refits
+  (`BOOTSTRAP_SAMPLES`), each with Dirichlet(1, …, 1) weights on the fitted
+  periods. The interval is the 2.5th to 97.5th percentile of the refits' heat
+  supply at the design ΔT.
+- **Small samples.** With `--exclude-small-samples`, a house whose billing
+  periods cover fewer than 360 days (12 months of 30 days, `MIN_BILLED_DAYS`)
+  gets no design load.
 
 ## For contributors
 

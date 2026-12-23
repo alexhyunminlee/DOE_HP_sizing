@@ -34,6 +34,11 @@ from utils.utils import (
 )
 
 DEFAULT_INDOOR_TEMP_F = 70.0
+# Houses whose source gives average use per day instead of use per period.
+DAILY_AVERAGE_HOUSES = (75,)
+# Houses whose month labels name the month of use (context/bill_periods.md); in
+# the others, the use is before the label's date.
+LABELLED_MONTH_HOUSES = (56,)
 
 
 @dataclass(frozen=True)
@@ -86,6 +91,38 @@ def indoor_temperature_note(fit: ThresholdFit) -> str:
     )
 
 
+def raw_date_periods(bill: pd.DataFrame, house_id: int) -> pd.DataFrame:
+    """``bill`` with its periods taken from ``date_raw``.
+
+    Each period runs from the previous source date to the day before its own:
+    for a month (``YYYY-MM``, the 1st of that month in the source), the calendar
+    month before it, or in ``LABELLED_MONTH_HOUSES`` that month itself. The oldest bill date (``YYYY-MM-DD``) has no previous one,
+    so that period keeps its length in days from ``start_date`` to
+    ``end_date``. In ``DAILY_AVERAGE_HOUSES``, ``consumption_btu`` is scaled to
+    the period's number of days. A bill without ``date_raw`` is returned as is.
+    """
+    if "date_raw" not in bill.columns:
+        return bill
+    bill = bill.copy()
+    days = (bill["end_date"] - bill["start_date"]).dt.days + 1
+    is_month = bill["date_raw"].str.fullmatch(r"\d{4}-\d{2}")
+    source_date = pd.to_datetime(
+        bill["date_raw"].where(~is_month, bill["date_raw"] + "-01")
+    )
+    previous = source_date.shift().fillna(source_date - pd.to_timedelta(days, unit="D"))
+    bill["start_date"] = previous.where(
+        ~is_month, source_date - pd.DateOffset(months=1)
+    )
+    bill["end_date"] = source_date - pd.Timedelta(days=1)
+    if house_id in LABELLED_MONTH_HOUSES:
+        bill["start_date"] = source_date
+        bill["end_date"] = source_date + pd.offsets.MonthEnd(0)
+    if house_id in DAILY_AVERAGE_HOUSES:
+        raw_days = (bill["end_date"] - bill["start_date"]).dt.days + 1
+        bill["consumption_btu"] *= raw_days / days
+    return bill
+
+
 def bill_period_features(
     bill: pd.DataFrame, indoor_c: float, outdoor: pd.Series
 ) -> pd.DataFrame:
@@ -96,7 +133,9 @@ def bill_period_features(
     ``outdoor_temp_c`` from ``data/weather/utility_bill/``. ``HeatSupply`` is billed
     energy in BTU. ``deltaTemp`` is the indoor-outdoor temperature difference
     times billed hours, so dividing both by ``TotalHours`` recovers average kW
-    and average ΔT, as in ``dev/BillPreprocess.py``.
+    and average ΔT, as in ``dev/BillPreprocess.py``. ``flooredDeltaTemp`` is the
+    same with each hour's temperature difference floored at zero before
+    averaging.
     """
     rows: list[dict[str, object]] = []
     for row in bill.itertuples(index=False):
@@ -111,6 +150,7 @@ def bill_period_features(
         if outdoor_period.empty:
             continue
         delta_c = indoor_c - float(outdoor_period.mean())
+        floored_delta_c = float((indoor_c - outdoor_period).clip(lower=0).mean())
         rows.append(
             {
                 "start_date": start,
@@ -118,6 +158,7 @@ def bill_period_features(
                 "HeatSupply": float(row.consumption_btu),
                 "TotalHours": float(hours),
                 "deltaTemp": delta_c * hours,
+                "flooredDeltaTemp": floored_delta_c * hours,
             }
         )
     if not rows:

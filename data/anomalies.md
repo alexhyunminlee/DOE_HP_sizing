@@ -735,8 +735,8 @@ from the regression. The pattern is the same.
 
 ### House 74
 
-- No smart thermostat: no thermostat data, no equipment row, and no
-  design-load settings or weather file.
+- No smart thermostat: no thermostat data, thermostat weather file, or night
+  window. The utility-bill analysis assumes an indoor temperature of 70 °F.
 
 ## Adding an entry
 
