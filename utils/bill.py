@@ -1,9 +1,10 @@
-"""Balance-point exploration of monthly utility-bill heat supply.
+"""Billing-period averages and the balance point τ* of a house's utility bills.
 
-Split monthly points at the temperature difference that minimizes the overall
-RMSE of a piecewise model (constant mean below the threshold, linear
-regression above it), then plot average heat supply against average
-indoor-outdoor temperature difference.
+``find_optimal_threshold`` splits the billing periods at the mean
+indoor-outdoor temperature difference that minimizes the overall RMSE of a
+piecewise model (constant mean at or below the threshold, linear regression
+above it). The bill EDA and the bill design load (``utils.bill_design_load``)
+both use it.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import numpy as np
 import pandas as pd
 from matplotlib.figure import Figure
 
+from utils.periods import Period, house_period
 from utils.style import (
     DATA_COLOR,
     FIT_COLOR,
@@ -34,11 +36,20 @@ from utils.utils import (
 )
 
 DEFAULT_INDOOR_TEMP_F = 70.0
+# Houses whose source gives average use per day instead of use per period.
+DAILY_AVERAGE_HOUSES = (75,)
+# Houses whose month labels name the month of use (context/bill_periods.md); in
+# the others, the use is before the label's date.
+LABELLED_MONTH_HOUSES = (56,)
 
 
 @dataclass(frozen=True)
 class ThresholdFit:
-    """Best split of monthly bill points, plus the per-hour series used to plot."""
+    """Best split of the billing periods at τ*, plus the period averages.
+
+    ``threshold_c`` is the highest ``delta_temp_c`` in the lower group, and
+    ``total_rmse`` is in kW.
+    """
 
     threshold_c: float
     total_rmse: float
@@ -51,14 +62,19 @@ class ThresholdFit:
     indoor_from_thermostat: bool
 
 
-def mean_indoor_temperature(house_id: int) -> tuple[float, bool]:
-    """Mean indoor temperature (°C) from ``data_thermostat_1.csv``, or 70 °F."""
-    path = thermostat_dir(house_id) / "data_thermostat_1.csv"
+def mean_indoor_temperature(period: Period) -> tuple[float, bool]:
+    """Mean indoor temperature (°C) from ``data_thermostat_1.csv``, or 70 °F.
+
+    Only readings inside ``period`` are averaged.
+    """
+    path = thermostat_dir(period.house_id) / "data_thermostat_1.csv"
     if not path.is_file():
         return fahrenheit_to_celsius(DEFAULT_INDOOR_TEMP_F), False
+    readings = pd.read_csv(
+        path, usecols=["timestamp", "indoor_temp_f"], parse_dates=["timestamp"]
+    ).set_index("timestamp")
     indoor_f = pd.to_numeric(
-        pd.read_csv(path, usecols=["indoor_temp_f"])["indoor_temp_f"],
-        errors="coerce",
+        period.clip(readings)["indoor_temp_f"], errors="coerce"
     ).dropna()
     if indoor_f.empty:
         return fahrenheit_to_celsius(DEFAULT_INDOOR_TEMP_F), False
@@ -86,17 +102,48 @@ def indoor_temperature_note(fit: ThresholdFit) -> str:
     )
 
 
+def raw_date_periods(bill: pd.DataFrame, house_id: int) -> pd.DataFrame:
+    """``bill`` with its periods taken from ``date_raw``.
+
+    Each period runs from the previous source date to the day before its own:
+    for a month (``YYYY-MM``, the 1st of that month in the source), the calendar
+    month before it, or in ``LABELLED_MONTH_HOUSES`` that month itself. The oldest
+    bill date (``YYYY-MM-DD``) has no previous one, so that period keeps its length
+    in days from ``start_date`` to ``end_date``. In ``DAILY_AVERAGE_HOUSES``,
+    ``consumption_btu`` is scaled to the period's number of days. A bill without
+    ``date_raw`` is returned as is.
+    """
+    if "date_raw" not in bill.columns:
+        return bill
+    bill = bill.copy()
+    days = (bill["end_date"] - bill["start_date"]).dt.days + 1
+    is_month = bill["date_raw"].str.fullmatch(r"\d{4}-\d{2}")
+    source_date = pd.to_datetime(
+        bill["date_raw"].where(~is_month, bill["date_raw"] + "-01")
+    )
+    previous = source_date.shift().fillna(source_date - pd.to_timedelta(days, unit="D"))
+    bill["start_date"] = previous.where(
+        ~is_month, source_date - pd.DateOffset(months=1)
+    )
+    bill["end_date"] = source_date - pd.Timedelta(days=1)
+    if house_id in LABELLED_MONTH_HOUSES:
+        bill["start_date"] = source_date
+        bill["end_date"] = source_date + pd.offsets.MonthEnd(0)
+    if house_id in DAILY_AVERAGE_HOUSES:
+        raw_days = (bill["end_date"] - bill["start_date"]).dt.days + 1
+        bill["consumption_btu"] *= raw_days / days
+    return bill
+
+
 def bill_period_features(
     bill: pd.DataFrame, indoor_c: float, outdoor: pd.Series
 ) -> pd.DataFrame:
-    """Degree-hours and billed hours for each period with outdoor weather.
+    """Average ΔT and heat supply of each billing period with outdoor weather.
 
-    Indoor temperature is a single value: the mean of thermostat
-    ``data_thermostat_1.csv``, or 70 °F if that file is missing. Outdoor temperature is
-    ``outdoor_temp_c`` from ``data/weather/utility_bill/``. ``HeatSupply`` is billed
-    energy in BTU. ``deltaTemp`` is the indoor-outdoor temperature difference
-    times billed hours, so dividing both by ``TotalHours`` recovers average kW
-    and average ΔT, as in ``dev/BillPreprocess.py``.
+    ``indoor_c`` is one value for all periods (``mean_indoor_temperature``), and
+    ``outdoor`` is hourly. ``delta_temp_c`` is the mean indoor-outdoor temperature
+    difference, ``floored_delta_temp_c`` the same with each hour floored at zero,
+    and ``heat_supply_kw`` the billed energy divided by the period's hours.
     """
     rows: list[dict[str, object]] = []
     for row in bill.itertuples(index=False):
@@ -110,14 +157,14 @@ def bill_period_features(
         ]
         if outdoor_period.empty:
             continue
-        delta_c = indoor_c - float(outdoor_period.mean())
+        delta_c = indoor_c - outdoor_period
         rows.append(
             {
                 "start_date": start,
                 "end_date": end,
-                "HeatSupply": float(row.consumption_btu),
-                "TotalHours": float(hours),
-                "deltaTemp": delta_c * hours,
+                "delta_temp_c": float(delta_c.mean()),
+                "floored_delta_temp_c": float(delta_c.clip(lower=0).mean()),
+                "heat_supply_kw": float(row.consumption_btu) / hours * BTUH_TO_KW,
             }
         )
     if not rows:
@@ -138,60 +185,49 @@ def _linear_coefficients(x: np.ndarray, y: np.ndarray) -> np.ndarray:
 def find_optimal_threshold(
     periods: pd.DataFrame, indoor_temp_c: float, indoor_from_thermostat: bool
 ) -> ThresholdFit:
-    """Threshold that minimizes overall RMSE of the piecewise model.
+    """Balance point τ* that minimizes the overall RMSE of the piecewise model.
 
-    For each candidate split, months at or below the threshold are predicted
-    by their mean and months above it by a linear fit. The score is RMSE over
-    every month, not the sum of the two group RMSEs.
+    ``periods`` is from ``bill_period_features``. For each period's
+    ``delta_temp_c`` as the threshold, periods at or below it are predicted by
+    their mean heat supply and periods above it by a linear fit. The score is
+    the RMSE over every period, not the sum of the two group RMSEs.
     """
-    frame = periods.sort_values("deltaTemp").reset_index(drop=True)
-    delta_temp = frame["deltaTemp"].to_numpy()
-    heat_supply = frame["HeatSupply"].to_numpy()
-    best_threshold = None
-    best_rmse = float("inf")
+    frame = periods.sort_values("delta_temp_c")
+    delta_temp_c = frame["delta_temp_c"].to_numpy()
+    heat_supply_kw = frame["heat_supply_kw"].to_numpy()
+    best: ThresholdFit | None = None
 
-    for index, threshold in enumerate(delta_temp):
-        predicted = np.empty(len(heat_supply))
-        predicted[: index + 1] = heat_supply[: index + 1].mean()
-        upper_x = delta_temp[index + 1 :]
-        upper_y = heat_supply[index + 1 :]
-        if len(upper_x) > 1:
-            intercept, slope = _linear_coefficients(upper_x, upper_y)
-            predicted[index + 1 :] = intercept + slope * upper_x
-        else:
-            predicted[index + 1 :] = upper_y
-        rmse = _rmse(heat_supply, predicted)
-        if rmse < best_rmse:
-            best_rmse = rmse
-            best_threshold = float(threshold)
+    for threshold in np.unique(delta_temp_c):
+        above = delta_temp_c > threshold
+        lower_mean = float(heat_supply_kw[~above].mean())
+        predicted = np.where(above, heat_supply_kw, lower_mean)
+        intercept = slope = None
+        if above.sum() > 1:
+            intercept, slope = (
+                float(value)
+                for value in _linear_coefficients(
+                    delta_temp_c[above], heat_supply_kw[above]
+                )
+            )
+            predicted[above] = intercept + slope * delta_temp_c[above]
+        rmse = _rmse(heat_supply_kw, predicted)
+        if best is None or rmse < best.total_rmse:
+            best = ThresholdFit(
+                threshold_c=float(threshold),
+                total_rmse=rmse,
+                delta_temp_c=delta_temp_c,
+                heat_supply_kw=heat_supply_kw,
+                lower_mean_kw=lower_mean,
+                intercept_kw=intercept,
+                slope_kw_per_k=slope,
+                indoor_temp_c=indoor_temp_c,
+                indoor_from_thermostat=indoor_from_thermostat,
+            )
 
-    if best_threshold is None:
+    if best is None:
         message = "Could not find a temperature-difference threshold."
         raise ValueError(message)
-
-    mean_hours = float(frame["TotalHours"].mean())
-    threshold_c = best_threshold / mean_hours
-    delta_temp_c = (frame["deltaTemp"] / frame["TotalHours"]).to_numpy()
-    heat_supply_kw = (frame["HeatSupply"] / frame["TotalHours"] * BTUH_TO_KW).to_numpy()
-    lower = heat_supply_kw[delta_temp_c <= threshold_c]
-    upper_x = delta_temp_c[delta_temp_c > threshold_c]
-    upper_y = heat_supply_kw[delta_temp_c > threshold_c]
-    intercept_kw = slope_kw_per_k = None
-    if len(upper_x) > 1:
-        intercept_kw, slope_kw_per_k = (
-            float(value) for value in _linear_coefficients(upper_x, upper_y)
-        )
-    return ThresholdFit(
-        threshold_c=threshold_c,
-        total_rmse=best_rmse,
-        delta_temp_c=delta_temp_c,
-        heat_supply_kw=heat_supply_kw,
-        lower_mean_kw=float(lower.mean()) if len(lower) else float("nan"),
-        intercept_kw=intercept_kw,
-        slope_kw_per_k=slope_kw_per_k,
-        indoor_temp_c=indoor_temp_c,
-        indoor_from_thermostat=indoor_from_thermostat,
-    )
+    return best
 
 
 def plot_threshold_fit(fit: ThresholdFit) -> Figure:
@@ -242,10 +278,18 @@ def plot_threshold_fit(fit: ThresholdFit) -> Figure:
     return figure
 
 
-def load_bill_threshold_fit(bill_path: Path, house_id: int) -> ThresholdFit:
-    """Read one bill CSV, join indoor and weather temperatures, and fit the split."""
-    bill = load_utility_bill(bill_path)
-    indoor_c, from_thermostat = mean_indoor_temperature(house_id)
+def load_bill_threshold_fit(
+    bill_path: Path, house_id: int, period: str = ""
+) -> ThresholdFit:
+    """Read one bill CSV, join indoor and weather temperatures, and fit the split.
+
+    ``period`` names the part of the record to use, for a house with separate
+    periods (``utils.periods.house_period``); only billing periods entirely
+    inside it are fitted.
+    """
+    record = house_period(house_id, period)
+    bill = record.clip_bill(load_utility_bill(bill_path))
+    indoor_c, from_thermostat = mean_indoor_temperature(record)
     outdoor = load_bill_weather(house_id)
     periods = bill_period_features(bill, indoor_c, outdoor)
     return find_optimal_threshold(periods, indoor_c, from_thermostat)

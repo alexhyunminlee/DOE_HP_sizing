@@ -4,7 +4,7 @@ project:
   execute-dir: project
   # Notebooks that need no house number. The per-house notebooks need HOUSE_ID
   # and are rendered by `just thermostat-eda`, `just thermostat-design-load`,
-  # and `just bill-eda`.
+  # `just bill-eda`, and `just bill-design-load`.
   render:
     - notebooks/metadata_analysis.qmd
 execute:

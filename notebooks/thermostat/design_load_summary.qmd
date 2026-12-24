@@ -59,7 +59,9 @@ MAX_BARS_PER_FIGURE = 12
 
 # The houses rendered in this run (set by `just thermostat-design-load all`),
 # or every house with equipment and thermostat data.
-house_ids = [int(h) for h in os.environ.get("HOUSE_IDS", "").split()] or None
+# A house with separate periods is listed once per report.
+house_ids = [int(h) for h in os.environ.get("HOUSE_IDS", "").split()]
+house_ids = list(dict.fromkeys(house_ids)) or None
 
 options = RunOptions.from_env()
 all_results = design_load_results(house_ids, options)
@@ -80,16 +82,23 @@ print(
     "each report and in the README.\n"
 )
 print(f"**Options.** {options.describe()}\n")
+split = all_results.loc[all_results.period.ne("")]
+if len(split):
+    listed = ", ".join(f"{h:05d}" for h in split.house_id.unique())
+    print(
+        f"House {listed} is analyzed separately before and after its envelope "
+        "upgrade, and each period counts as a house in this summary.\n"
+    )
 if len(excluded):
     listed = ", ".join(
-        f"{row.house_id:05d} ({row.nights_fitted})" for row in excluded.itertuples()
+        f"{row.label} ({row.nights_fitted})" for row in excluded.itertuples()
     )
     print(
         f"Excluded for fewer than {MIN_FITTED_NIGHTS} nights fitted (nights in "
         f"parentheses): {listed}. Their reports follow without a design load.\n"
     )
 if n < len(results):
-    unfitted = ", ".join(f"{h:05d}" for h in results.loc[~results.fitted, "house_id"])
+    unfitted = ", ".join(results.loc[~results.fitted, "label"])
     print(f"The model could not be fitted for houses {unfitted}.\n")
 
 # --- R squared ---------------------------------------------------------------
@@ -117,7 +126,7 @@ print(
 weak = fitted.loc[fitted["r2_low"] < 0.5].sort_values("r2_low")
 if not weak.empty:
     listed = ", ".join(
-        f"{row.house_id:05d} ({row.r2_low:.2f}, {row.nights} nights)"
+        f"{row.label} ({row.r2_low:.2f}, {row.nights} nights)"
         for row in weak.itertuples()
     )
     print(f"Houses with R² below 0.5: {listed}.\n")
@@ -154,13 +163,13 @@ print(
 )
 if (~inside).any():
     listed = ", ".join(
-        f"{row.house_id:05d} (+{format_gap(row.design_dt - row.max_dt)}\u00a0°C)"
-        for row in fitted.loc[~inside].sort_values("house_id").itertuples()
+        f"{row.label} (+{format_gap(row.design_dt - row.max_dt)}\u00a0°C)"
+        for row in fitted.loc[~inside].itertuples()
     )
     print(f"Extrapolated houses: {listed}.\n")
     extrapolated = fitted.loc[
-        ~inside, ["house_id", "min_dt", "max_dt", "design_dt"]
-    ].sort_values("house_id")
+        ~inside, ["house_id", "label", "min_dt", "max_dt", "design_dt"]
+    ]
     # At most MAX_BARS_PER_FIGURE houses per figure, so that each figure and its
     # caption fit on one page; the houses are split evenly across the figures.
     parts = int(np.ceil(len(extrapolated) / MAX_BARS_PER_FIGURE))
@@ -200,11 +209,11 @@ print(
 table = []
 for row in results.itertuples():
     if not row.fitted:
-        table.append([f"{row.house_id:05d}", *(["—"] * 8)])
+        table.append([row.label, *(["—"] * 8)])
         continue
     table.append(
         [
-            f"{row.house_id:05d}",
+            row.label,
             "setback" if row.method == "setback" else "constant",
             f"{row.nights}",
             f"{row.min_dt:.1f}",
@@ -240,7 +249,7 @@ for part, first in enumerate(range(0, len(table), rows_per_table), start=1):
             ],
             caption=f"Results by house, {chunk[0][0]} to {chunk[-1][0]}.",
             label=f"tbl-houses-{part}",
-            widths=[2, 3, 2, 2, 2, 3, 2, 2, 6],
+            widths=[5, 3, 2, 2, 2, 3, 2, 2, 5],
             align="clrrrrcrr",
         )
     )

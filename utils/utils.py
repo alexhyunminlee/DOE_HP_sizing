@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 import numpy as np
@@ -209,6 +210,28 @@ def load_thermostat(path: Path, timestep_secs: float) -> pd.DataFrame:
         },
         index=pd.DatetimeIndex(thermostat["timestamp"], name="timestamp"),
     )
+
+
+def save_caption(figure_path: Path, caption: str) -> None:
+    r"""Save a figure's caption as a LaTeX command in ``captions.tex`` beside it.
+
+    The command is named after the file: ``climate_zone_map.png`` gives
+    ``\ClimateZoneMapCaption``. ``caption`` is LaTeX, so ``%``, ``&``, ``#``,
+    and ``_`` in text need a backslash. The file has one line per figure; the
+    figure's old line is replaced.
+    """
+    command = figure_path.stem.title().replace("_", "") + "Caption"
+    if not re.fullmatch("[A-Za-z]+", command):
+        raise ValueError(f"LaTeX command names have only letters: {command}")
+    if re.search(r"(?<!\\)%", caption):
+        raise ValueError(f"write % as \\% in the caption of {figure_path.name}")
+    path = figure_path.with_name("captions.tex")
+    old = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    start = rf"\newcommand{{\{command}}}"
+    lines = [line for line in old if not line.startswith(start)]
+    lines.append(f"{start}{{{' '.join(caption.split())}}}")
+    path.write_text("\n".join(sorted(lines)) + "\n", encoding="utf-8")
+    print(f"Saved the caption \\{command} in {path.relative_to(project_root())}")
 
 
 def markdown_table(

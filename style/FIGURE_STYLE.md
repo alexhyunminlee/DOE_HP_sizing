@@ -9,6 +9,7 @@ from that module instead of writing values by hand.
 | Figure                                     | Size (inches)                   |
 | ------------------------------------------ | ------------------------------- |
 | x–y scatter, with or without a fitted line | 10 × 10 (`SQUARE`)              |
+| Two x–y scatters side by side              | 20 × 10 (`SQUARE_PAIR`)         |
 | Histogram, line plot, time series          | 10 × 6 (`WIDE`)                 |
 | Design-load fit                            | 12 × 8 (`DESIGN_FIT`)           |
 | Thermostat data selection                  | 12 × 8 (`DATA_SELECTION`)       |
@@ -136,13 +137,18 @@ below that, so they never mark two series in the same figure.
   labels in #2a3f5f. No axes, grid, or frame.
 - **Design-load fit** (`figures/thermostat_design_load_fit.py`): its own text
   and marks, set by the `DESIGN_FIT_*` constants. Times New Roman; axis
-  labels, tick labels, and title 35 pt. tab:blue points, size 30, opaque. Red
+  labels and tick labels 35 pt. tab:blue points, size 30, opaque. Red
   1R1C line (width 2) and 95% prediction band (alpha 0.2) across the whole x
   range. At the design ΔT, a darkorange interval with caps (width 5, alpha
   0.75), a darkorange dashed line (width 3) from the x axis to its lower end,
   and a 30 pt darkorange label `Design ΔT = …°C` halfway up that line, on its
   left. No grid, legend, or statistics box. y from 0 to the first tick at or
   above the highest point and the interval's upper end; `tight_layout` pad 2.
+- **Bill design load** (`plot_bill_design_load` in `utils/bill_design_load.py`):
+  two panels with the same axis limits, titled "Analytical" and "Bayesian
+  bootstrap". Both show the fitted billing periods, the periods left out (grey,
+  hollow), the 1R1C line, and an orange interval at the design ΔT. The
+  prediction band is on the analytical panel only. Legends below the axes.
 - **Thermostat data selection** (`figures/thermostat_data_selection.py`): its
   own text and marks, set by the `DATA_SELECTION_*` constants. Times New Roman;
   y label and tick labels 34 pt, legend 30 pt. Heating setpoint in crimson and
@@ -151,8 +157,8 @@ below that, so they never mark two series in the same figure.
   y ticks to one decimal, at most 8 intervals. Two-column legend below the
   axes, opaque frame. No grid.
 - **Bill balance point** (`figures/bill_threshold_fit.py`): its own text and
-  marks, set by the `BILL_FIT_*` constants. Times New Roman; axis labels and
-  title 35 pt, tick labels 30 pt. Blue points, size 100, alpha 0.6. A red dashed
+  marks, set by the `BILL_FIT_*` constants. Times New Roman; axis labels
+  35 pt, tick labels 30 pt. Blue points, size 100, alpha 0.6. A red dashed
   line (width 6) at τ*, labelled `τ* = …°C` at 40 pt in red, rotated 90°, just
   left of the line and centred at 0.8 of the y-axis top. A green line (width 6)
   at the mean of the periods at or below τ*, and an orange linear fit (width 6)

@@ -39,17 +39,17 @@ thermostat-design-load house_id *options: setup
 thermostat-design-load-r-squared *options: setup
     uv run --locked python -m figures.thermostat_design_load_r_squared {{ options }}
 
-# Plot each house's 1R1C fit to output/figures/ (all houses to one PDF, or one house to a PNG)
-thermostat-design-load-fit *options: setup
-    uv run --locked python -m figures.thermostat_design_load_fit {{ options }}
+# Plot one house's 1R1C fit to output/figures/thermostat_design_load_fit.png; options --exclude-anomalies and, for a house with separate periods, --period before
+thermostat-design-load-fit house_id *options: setup
+    uv run --locked python -m figures.thermostat_design_load_fit {{ house_id }} {{ options }}
 
-# Plot two days of setpoint and indoor temperature with the fitted night segments shaded: every house to output/figures/thermostat_data_selection_all_houses.pdf, or one house (optionally from --start YYYY-MM-DD) to a PNG
-thermostat-data-selection *options: setup
-    uv run --locked python -m figures.thermostat_data_selection {{ options }}
+# Plot two days of one house's setpoint and indoor temperature, with the fitted night segments shaded, to output/figures/thermostat_data_selection.png; options --start YYYY-MM-DD and, for a house with separate periods, --period before
+thermostat-data-selection house_id *options: setup
+    uv run --locked python -m figures.thermostat_data_selection {{ house_id }} {{ options }}
 
-# Plot monthly bill heat supply against ΔT with the balance point τ*: every house to output/figures/bill_threshold_fit_all_houses.pdf, or one house to output/figures/bill_threshold_fit.png
-bill-threshold-fit *house_id: setup
-    uv run --locked python -m figures.bill_threshold_fit {{ house_id }}
+# Plot monthly bill heat supply against ΔT with the balance point τ*, for one house, to output/figures/bill_threshold_fit.png; option --period before, for a house with separate periods
+bill-threshold-fit house_id *options: setup
+    uv run --locked python -m figures.bill_threshold_fit {{ house_id }} {{ options }}
 
 # Plot the construction-year and floor-area histograms to output/figures/
 metadata-histograms: setup
@@ -71,9 +71,16 @@ climate-zone-pie *options: setup
 participant-progress: setup
     uv run --locked python -m figures.participant_progress
 
+# Save all the paper figures, and their captions as LaTeX commands in captions.tex, to output/figures/. The numbers are the houses shown; the map is last because it needs a network connection
+render-figures: participant-progress metadata-histograms heating-equipment climate-zone-pie (thermostat-data-selection "6") (thermostat-design-load-fit "1") thermostat-design-load-r-squared (bill-threshold-fit "27") climate-zone-map
+
 # Render one house's utility-bill report to output/house_#####/. Usage: just bill-eda 1
 bill-eda house_id: setup
     @just _render-bill {{ house_id }} eda
+
+# Estimate a house's heating design load from its utility bills to output/house_#####/. Usage: just bill-design-load 1; options --exclude-small-samples and --shifted-dates
+bill-design-load house_id *options: setup
+    @just _render-bill {{ house_id }} design_load {{ options }}
 
 # Plot the house, equipment, and design-load metadata to output/metadata_analysis.pdf
 metadata-analysis: setup
@@ -102,24 +109,40 @@ _render-house house_id notebook *options:
                 ;;
         esac
     done
+    # Houses with an envelope upgrade (utils/periods.py) get one design-load
+    # report before it and one after; the other notebooks use the whole record.
+    house_periods=""
+    if [ "{{ notebook }}" = design_load ]; then
+        house_periods=$(uv run --locked python -m utils.periods)
+    fi
+    # The names of a house's periods, or "-" for the whole record.
+    periods_of() {
+        local names
+        names=$(awk -v id="$((10#$1))" '$1 == id { print $2 }' <<< "$house_periods")
+        echo "${names:--}"
+    }
     report_path() {
-        local house
-        house="house_$(printf '%05d' "$1")"
-        echo "output/$house/${house}_{{ notebook }}.pdf"
+        local house suffix=""
+        house="house_$(printf '%05d' "$((10#$1))")"
+        [ "$2" = "-" ] || suffix="_$2"
+        echo "output/$house/${house}_{{ notebook }}${suffix}.pdf"
     }
     # Explicit returns: errexit is off inside a function called from an `if`.
     render() {
-        local report
-        report=$(report_path "$1")
+        local report period="$2"
+        report=$(report_path "$1" "$2")
+        [ "$period" != "-" ] || period=""
         mkdir -p "$(dirname "$report")"
-        HOUSE_ID=$1 uv run --locked quarto render notebooks/thermostat/{{ notebook }}.qmd --to typst --no-clean -M "subtitle:House $(printf '%05d' "$1")" || return 1
+        HOUSE_ID=$1 PERIOD=$period uv run --locked quarto render notebooks/thermostat/{{ notebook }}.qmd --to typst --no-clean -M "subtitle:House $(printf '%05d' "$((10#$1))")${period:+ ($period)}" || return 1
         mv notebooks/thermostat/{{ notebook }}.pdf "$report" || return 1
         rm -rf output/notebooks/thermostat
     }
     if [ "{{ house_id }}" != "all" ]; then
-        render "{{ house_id }}"
-        echo ""
-        echo "Done. The report is at: $(report_path "{{ house_id }}")"
+        for period in $(periods_of "{{ house_id }}"); do
+            render "{{ house_id }}" "$period"
+            echo ""
+            echo "Done. The report is at: $(report_path "{{ house_id }}" "$period")"
+        done
         exit 0
     fi
     mkdir -p output/logs
@@ -129,19 +152,23 @@ _render-house house_id notebook *options:
     for dir in data/thermostat/house_*/; do
         name=$(basename "$dir")
         id=$((10#${name#house_}))
-        total=$((total + 1))
-        log="output/logs/${name}_{{ notebook }}.log"
-        if render "$id" > "$log" 2>&1; then
-            echo "$name: done"
-            reports+=("$(report_path "$id")")
-        else
-            echo "$name: FAILED (see $log)"
-            failed+=("$name")
-            rm -rf output/notebooks/thermostat
-        fi
+        for period in $(periods_of "$id"); do
+            total=$((total + 1))
+            report=$(report_path "$id" "$period")
+            run=$(basename "$report" .pdf)
+            log="output/logs/$run.log"
+            if render "$id" "$period" > "$log" 2>&1; then
+                echo "$run: done"
+                reports+=("$report")
+            else
+                echo "$run: FAILED (see $log)"
+                failed+=("$run")
+                rm -rf output/notebooks/thermostat
+            fi
+        done
     done
     echo ""
-    echo "Rendered $((total - ${#failed[@]})) of $total houses to output/house_#####/."
+    echo "Rendered $((total - ${#failed[@]})) of $total reports to output/house_#####/."
     # A summary of the houses rendered in this run goes first in the combined PDF.
     summary=notebooks/thermostat/{{ notebook }}_summary.qmd
     if [ -f "$summary" ] && [ ${#reports[@]} -gt 0 ]; then
@@ -169,17 +196,39 @@ _render-house house_id notebook *options:
         exit 1
     fi
 
-# Render notebooks/bill/<notebook>.qmd for one house to output/house_#####/house_#####_bill_<notebook>.pdf
-_render-bill house_id notebook:
+# Render notebooks/bill/<notebook>.qmd for one house to output/house_#####/house_#####_bill_<notebook>.pdf; the design load of a house with separate periods gets one report per period
+_render-bill house_id notebook *options:
     #!/usr/bin/env bash
     set -euo pipefail
-    house="house_$(printf '%05d' {{ house_id }})"
-    mkdir -p "output/$house"
-    HOUSE_ID={{ house_id }} uv run --locked quarto render notebooks/bill/{{ notebook }}.qmd --to typst --no-clean -M "subtitle:House $(printf '%05d' {{ house_id }})"
-    mv notebooks/bill/{{ notebook }}.pdf "output/$house/${house}_bill_{{ notebook }}.pdf"
-    rm -rf output/notebooks/bill
-    echo ""
-    echo "Done. The report is at: output/$house/${house}_bill_{{ notebook }}.pdf"
+    # Read by utils.design_load.RunOptions.
+    export EXCLUDE_SMALL_SAMPLES=0 SHIFTED_DATES=0
+    for option in {{ options }}; do
+        case "$option" in
+            --exclude-small-samples) EXCLUDE_SMALL_SAMPLES=1 ;;
+            --shifted-dates) SHIFTED_DATES=1 ;;
+            *)
+                echo "Unknown option: $option (use --exclude-small-samples or --shifted-dates)" >&2
+                exit 1
+                ;;
+        esac
+    done
+    number=$(printf '%05d' "$((10#{{ house_id }}))")
+    # The names of the house's periods (utils/periods.py), or "-" for the whole
+    # record. The EDA shows both periods in one report.
+    periods="-"
+    if [ "{{ notebook }}" = design_load ]; then
+        periods=$(uv run --locked python -m utils.periods | awk -v id="$((10#{{ house_id }}))" '$1 == id { print $2 }')
+    fi
+    mkdir -p "output/house_$number"
+    for period in ${periods:--}; do
+        [ "$period" != "-" ] || period=""
+        report="output/house_$number/house_${number}_bill_{{ notebook }}${period:+_$period}.pdf"
+        HOUSE_ID={{ house_id }} PERIOD=$period uv run --locked quarto render notebooks/bill/{{ notebook }}.qmd --to typst --no-clean -M "subtitle:House $number${period:+ ($period)}"
+        mv notebooks/bill/{{ notebook }}.pdf "$report"
+        rm -rf output/notebooks/bill
+        echo ""
+        echo "Done. The report is at: $report"
+    done
 
 # List thermostat and weather files that don't follow the house's local clock (timezone in data/metadata/survey.csv). Usage: just check-clocks, or just check-clocks 64
 check-clocks *house_ids: setup

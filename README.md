@@ -1,8 +1,9 @@
 # DOE HP sizing
 
 Research data and Quarto notebooks for heat pump sizing. The data are
-thermostat logs from individual houses, stored as CSVs under `data/`. The
-notebooks under `notebooks/` do exploratory analysis on them. This is not a
+thermostat logs, utility bills, heating equipment, and Manual J results of
+individual houses, stored as CSVs under `data/`. The notebooks under
+`notebooks/` explore them and estimate each house's heating design load. This is not a
 Python package; it is a small, self-contained repo for holding data and
 rendering a few reports.
 
@@ -112,7 +113,9 @@ To estimate the heating design load for a house:
 just thermostat-design-load 1
 ```
 
-This saves `output/house_00001/house_00001_design_load.pdf`.
+This saves `output/house_00001/house_00001_design_load.pdf`. House 00069,
+whose envelope was upgraded during its record, gets one report before the upgrade
+(`house_00069_design_load_before.pdf`) and one after (`…_after.pdf`).
 
 To build a report for every house at once, give `all` instead of a number. It
 takes about 10 minutes, prints one line per house, and keeps each house's
@@ -158,45 +161,40 @@ just thermostat-design-load-r-squared
 This saves `output/figures/thermostat_design_load_r_squared.png` and takes the same two
 options.
 
-To plot each house's nightly heat supply against ΔT, with the 1R1C fit, its 95%
+To plot one house's nightly heat supply against ΔT, with the 1R1C fit, its 95%
 prediction band, and the prediction interval at the design ΔT:
 
 ```sh
-just thermostat-design-load-fit             # every fitted house, one page each
-just thermostat-design-load-fit <house_id>  # one house
+just thermostat-design-load-fit <house_id>
 ```
 
-The first saves `output/figures/thermostat_design_load_fit_all_houses.pdf`, each
-page titled with the house number, R², and nights fitted; the second saves
-`output/figures/thermostat_design_load_fit.png`, without a title. Both take the same two options. Houses whose heat series differ show the
-low-fire series.
+This saves `output/figures/thermostat_design_load_fit.png` and takes
+`--exclude-anomalies`. Houses whose heat series differ show the low-fire series.
 
-To plot two days of each house's heating setpoint and indoor temperature, with
+For house 00069, this command and the next two also need `--period before` or
+`--period after`.
+
+To plot two days of one house's heating setpoint and indoor temperature, with
 the night segments kept for the 1R1C fit shaded:
 
 ```sh
-just thermostat-data-selection                                 # every house, one page each
-just thermostat-data-selection <house_id>                      # one house
-just thermostat-data-selection <house_id> --start YYYY-MM-DD   # one house, from noon that day
+just thermostat-data-selection <house_id>
+just thermostat-data-selection <house_id> --start YYYY-MM-DD   # from noon that day
 ```
 
-The first saves `output/figures/thermostat_data_selection_all_houses.pdf`, each
-page titled with the house number and dates shown; the others save
-`output/figures/thermostat_data_selection.png`, without a title. Each figure covers 51 hours from noon, averaged over 15 minutes. Without
-`--start`, it starts at the noon before the first kept night that is followed by
-another kept night (low-fire series where the heat series differ).
+This saves `output/figures/thermostat_data_selection.png`, which covers 51 hours
+from noon, averaged over 15 minutes. Without `--start`, it starts at the noon
+before the first kept night that is followed by another kept night (low-fire
+series where the heat series differ).
 
-To plot each house's monthly bill heat supply against ΔT, split at the balance
+To plot one house's monthly bill heat supply against ΔT, split at the balance
 point τ* (the mean below it, a linear fit above it; `utils/bill.py`):
 
 ```sh
-just bill-threshold-fit             # every house with a processed bill, one page each
-just bill-threshold-fit <house_id>  # one house
+just bill-threshold-fit <house_id>
 ```
 
-The first saves `output/figures/bill_threshold_fit_all_houses.pdf`, each page
-titled with the house number, τ*, and number of billing periods; the second
-saves `output/figures/bill_threshold_fit.png`, without a title.
+This saves `output/figures/bill_threshold_fit.png`.
 
 To plot histograms of the houses' construction year and conditioned floor area
 (m²) from `data/metadata/survey.csv`:
@@ -249,6 +247,38 @@ This saves `output/figures/participant_progress.png`. Its "Data received" count
 is the houses with thermostat data and/or a processed bill (`data.csv`); the
 other stages are counts set in `figures/participant_progress.py`.
 
+To save all of the figures above at once, with their captions:
+
+```sh
+just render-figures
+```
+
+This saves 11 PNGs and `captions.tex` to `output/figures/`. The single-house
+figures show house 6 (thermostat data selection), 1 (design-load fit), and 27
+(bill balance point), set in the `Justfile`.
+
+`captions.tex` defines one LaTeX command per figure of the paper, named after its
+PNG: `participant_progress.png` has `\ParticipantProgressCaption`. Two figures
+have two PNGs side by side and one caption, named after the left one:
+
+- `\ClimateZoneMapCaption`: `climate_zone_map.png` and `climate_zone_pie.png`
+- `\FloorAreaHistogramCaption`: `floor_area_histogram.png` and
+  `construction_year_histogram.png`
+
+The caption text is in the scripts in `figures/`, and running a script on its own
+updates its caption too. To use them in `main.tex`:
+
+```latex
+\input{figures/captions.tex}  % in the preamble
+
+\begin{figure*}
+  \centering
+  \includegraphics[width=0.69\textwidth]{figures/climate_zone_map.png}
+  \includegraphics[width=0.29\textwidth]{figures/climate_zone_pie.png}
+  \caption{\ClimateZoneMapCaption}
+\end{figure*}
+```
+
 To plot the metadata of all houses (floor area, construction year, elevation,
 floors, states, heating equipment, and design-load settings):
 
@@ -264,7 +294,26 @@ To explore one house's utility bills against thermostat temperatures:
 just bill-eda 1
 ```
 
-This saves `output/house_00001/house_00001_bill_eda.pdf`.
+This saves `output/house_00001/house_00001_bill_eda.pdf`. House 00069's report
+has one section before its envelope upgrade and one after.
+
+To estimate one house's heating design load from its utility bills:
+
+```sh
+just bill-design-load 1
+```
+
+This saves `output/house_00001/house_00001_bill_design_load.pdf` (house 00069:
+`…_bill_design_load_before.pdf` and `…_after.pdf`). It takes two options after the
+house number:
+
+- `--exclude-small-samples` gives no design load to a house with less than a year
+  of bills (fewer than 360 billed days).
+- `--shifted-dates` uses `start_date` and `end_date`, as `just bill-eda` does, in
+  the 12 houses with `date_raw`. Without it, their periods come from the source
+  dates in `date_raw`.
+
+The report states which options it was run with.
 
 If you come back later and the repo has changed, run `git pull` inside the
 folder to get the latest version, then `just setup` again.
@@ -313,23 +362,26 @@ One row per house: how its nightly data are extracted for the design-load fit,
 the design condition the fit is extrapolated to, and any time windows to leave
 out of analysis.
 
-| Column                             | Meaning                                                                                                                                                                                                               |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `house_id`                         | Zero-padded five-digit house ID                                                                                                                                                                                       |
-| `method`                           | `setback` (the house lowers its setpoint at night; 60 houses) or `constant_setpoint` (it doesn't; 14 houses, including the metered house 00023)                                                                       |
-| `window_start`, `window_end`       | The night window, local time (`HH:MM`), set per house to cover its night schedule. A window that ends earlier in the day than it starts runs past midnight                                                            |
-| `design_indoor_temp_f`             | Indoor design temperature, °F: 70 °F, the Manual J heating value                                                                                                                                                      |
-| `design_outdoor_temp_f`            | Outdoor design temperature, °F: the Manual J Table 1A 99% heating dry-bulb temperature of the station in `design_outdoor_station`                                                                                     |
-| `design_outdoor_station`           | Manual J Table 1A weather station in or near the house's city, as `State: Station` (Table 1A state heading and station name as printed). Source and station values: `context/sources/manual_j_design_temperatures.md` |
-| `exclusion_start`, `exclusion_end` | Time windows to leave out of analysis, local time (`YYYY-MM-DD HH:MM`). `exclusion_start` is the first reading to drop, `exclusion_end` the first to keep. Empty if the house has none                                |
-| `exclusion_reason`                 | `heating_failure` (heat was called but little arrived, so heat supplied is overstated) or `indoor_unrepresentative` (indoor reading not valid)                                                                        |
+| Column                             | Meaning                                                                                                                                                                                                                               |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `house_id`                         | Zero-padded five-digit house ID                                                                                                                                                                                                       |
+| `method`                           | `setback` (the house lowers its setpoint at night; 60 houses) or `constant_setpoint` (it doesn't; 14 houses, including the metered house 00023). Blank for house 00074, which has no thermostat                                       |
+| `window_start`, `window_end`       | The night window, local time (`HH:MM`), set per house to cover its night schedule. A window that ends earlier in the day than it starts runs past midnight. Blank for house 00074                                                     |
+| `design_indoor_temp_f`             | Indoor design temperature, °F: 70 °F, the Manual J heating value                                                                                                                                                                      |
+| `design_outdoor_temp_f`            | Outdoor design temperature, °F: the Manual J Table 1A 99% heating dry-bulb temperature of the station in `design_outdoor_station`                                                                                                     |
+| `design_outdoor_station`           | Manual J Table 1A weather station in or near the house's city, as `State: Station` (Table 1A state heading and station name as printed). Source and station values: `context/sources/manual_j_design_temperatures.md`                 |
+| `exclusion_start`, `exclusion_end` | Time windows to leave out of analysis, local time (`YYYY-MM-DD HH:MM`). `exclusion_start` is the first reading to drop, `exclusion_end` the first to keep. Empty if the house has none                                                |
+| `exclusion_reason`                 | `heating_failure` (heat was called but little arrived, so heat supplied is overstated), `indoor_unrepresentative` (indoor reading not valid), or `envelope_upgrade` (the house before and after the window is analyzed as two houses) |
 
 A house with more than one window lists them separated by `;`, in the same
 order in all three exclusion columns. The evidence for each window is under
 "Time windows to exclude" in `data/anomalies.md`.
 `utils.thermostat.load_house()` flags these windows in its `exclude_heat` and
 `exclude_indoor` columns, and `just thermostat-design-load` leaves them out
-with `--exclude-anomalies`.
+with `--exclude-anomalies`. Data inside an `envelope_upgrade` window are never used
+in a fit, with or without that option: `utils/periods.py` splits the record into
+"before" and "after", and only nights and billing periods entirely inside one of
+them are fitted.
 
 ### `data/thermostat/house_<house_id>/`
 
@@ -362,25 +414,25 @@ Timing, per ecobee:
 
 Core columns:
 
-| Column                     | ecobee API field                | Unit       | Files | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| -------------------------- | ------------------------------- | ---------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `timestamp`                | date and time                   | local time | 83    | Start of the 5-minute interval, `YYYY-MM-DD HH:MM:SS`, in thermostat (local) time with daylight saving. At the November fall-back, 01:00–01:55 appears twice; both copies are real readings.                                                                                                                                                                                                                                                            |
-| `system_setting`           | `hvacMode`                      | text       | 83    | "The Mode the system was in": the thermostat's HVAC mode setting, `heat`, `cool`, `auto`, or `off`. ecobee also defines `auxHeatOnly`; it doesn't occur here.                                                                                                                                                                                                                                                                                           |
-| `system_mode`              | `zoneHvacMode`                  | text       | 83    | What the equipment was doing at the start of the interval: `heatStage1On`, `heatStage2On`, `heatOff`, `compressorCoolStage1On`, `compressorCoolStage2On`, or `compressorCoolOff`. ecobee lists the `heatStage` values as auxiliary heat, its term for gas, electric, or boiler heat; its heat pump, third-stage, and economizer values don't occur here.                                                                                                |
-| `heat_setpoint_f`          | `zoneHeatTemp`                  | °F         | 83    | "The set heat temperature": the heating setpoint in effect, from the schedule or a hold. In these data it still shows the current setpoint while Smart Recovery pre-heats for the next one, and it doesn't include `dm_offset`.                                                                                                                                                                                                                         |
-| `cool_setpoint_f`          | `zoneCoolTemp`                  | °F         | 80    | "The set cool temperature": the cooling setpoint in effect.                                                                                                                                                                                                                                                                                                                                                                                             |
-| `indoor_temp_f`            | `zoneAveTemp`                   | °F         | 83    | "The recorded average temperature" (the export's "Current Temp"), which the thermostat controls on. Each comfort setting has its own list of sensors, which "are used for temperature averaging within that climate". It can include the thermostat and any remote sensors. When the schedule changes comfort settings, this value can step when no sensor does. In houses 00007 and 00008 it may also average sensors that have no column in the file. |
-| `indoor_humidity_pct`      | `zoneHumidity`                  | %RH        | 83    | "The average humidity." In these data it equals `thermostat_humidity_pct` in every row where both exist.                                                                                                                                                                                                                                                                                                                                                |
-| `thermostat_temp_f`        | thermostat's temperature sensor | °F         | 81    | The thermostat's own built-in temperature sensor. It can differ from `indoor_temp_f` by several degrees when other sensors are averaged in, or when the thermostat sits near a heat source.                                                                                                                                                                                                                                                             |
-| `thermostat_humidity_pct`  | thermostat's humidity sensor    | %RH        | 81    | The thermostat's own humidity sensor.                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `remote_sensor_<n>_temp_f` | remote sensor's temperature     | °F         | 62    | Temperature from remote room sensor `n`. Sensors are identified by number only. Blank when the sensor wasn't reporting. A few sensors sit in unconditioned spaces; see `data/anomalies.md`.                                                                                                                                                                                                                                                             |
-| `outdoor_temp_f`           | `outdoorTemp`                   | °F         | 83    | "The outdoor temperature", from ecobee's weather data for "the thermostat's location", not a sensor at the house. In these data it updates about 30 times a day and repeats between updates.                                                                                                                                                                                                                                                            |
-| `wind_speed_kmh`           | `wind`                          | km/h       | 82    | "The wind speed." In these data it is 0 or blank in every row of every file, so it carries no information.                                                                                                                                                                                                                                                                                                                                              |
-| `heat_stage_1_sec`         | `auxHeat1`                      | s, 0–300   | 83    | "The auxiliary heat runtime": furnace runtime. It counts all heating time, including time on stage 2, so it's total furnace runtime. In these data, every row with 300 s of stage 2 also has 300 s here. On a two-stage furnace, low-fire time is `heat_stage_1_sec - heat_stage_2_sec`.                                                                                                                                                                |
-| `heat_stage_2_sec`         | `auxHeat2`                      | s, 0–300   | 12    | "The auxiliary 2nd stage heat runtime": seconds on high fire. Only in two-stage houses whose thermostats control the staging.                                                                                                                                                                                                                                                                                                                           |
-| `cool_stage_1_sec`         | `compCool1`                     | s, 0–300   | 82    | "The compressor cool runtime": seconds of air conditioning, including any time on stage 2.                                                                                                                                                                                                                                                                                                                                                              |
-| `cool_stage_2_sec`         | `compCool2`                     | s, 0–300   | 5     | "The compressor 2nd stage cool runtime."                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `fan_sec`                  | `fan`                           | s, 0–300   | 83    | "The fan runtime": seconds the thermostat ran the fan. If the thermostat isn't set to control the fan during heating, the blower is "controlled by furnace" (ecobee's `fanControlRequired` setting). The thermostat then logs little or no fan time while heating, as 23 thermostats here do (see `data/anomalies.md`). The fan can also run on briefly after a cycle (ecobee's "dissipation time").                                                    |
+| Column                     | ecobee API field                | Unit       | Files | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| -------------------------- | ------------------------------- | ---------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `timestamp`                | date and time                   | local time | 83    | Start of the 5-minute interval, `YYYY-MM-DD HH:MM:SS`, in thermostat (local) time with daylight saving. At the November fall-back, 01:00–01:55 appears twice; both copies are real readings.                                                                                                                                                                                                                                                |
+| `system_setting`           | `hvacMode`                      | text       | 83    | "The Mode the system was in": the thermostat's HVAC mode setting, `heat`, `cool`, `auto`, or `off`. ecobee also defines `auxHeatOnly`; it doesn't occur here.                                                                                                                                                                                                                                                                               |
+| `system_mode`              | `zoneHvacMode`                  | text       | 83    | What the equipment was doing at the start of the interval: `heatStage1On`, `heatStage2On`, `heatOff`, `compressorCoolStage1On`, `compressorCoolStage2On`, or `compressorCoolOff`. ecobee lists the `heatStage` values as auxiliary heat, its term for gas, electric, or boiler heat; its heat pump, third-stage, and economizer values don't occur here.                                                                                    |
+| `heat_setpoint_f`          | `zoneHeatTemp`                  | °F         | 83    | "The set heat temperature": the heating setpoint in effect, from the schedule or a hold. In these data it still shows the current setpoint while Smart Recovery pre-heats for the next one, and it doesn't include `dm_offset`.                                                                                                                                                                                                             |
+| `cool_setpoint_f`          | `zoneCoolTemp`                  | °F         | 80    | "The set cool temperature": the cooling setpoint in effect.                                                                                                                                                                                                                                                                                                                                                                                 |
+| `indoor_temp_f`            | `zoneAveTemp`                   | °F         | 83    | "The recorded average temperature" (the export's "Current Temp"), which the thermostat controls on. Each comfort setting has its own list of sensors, which "are used for temperature averaging within that climate". It can include the thermostat and any remote sensors. When the schedule changes comfort settings, this value can step when no sensor does. Houses 00007 and 00008 had remote sensors that have no column in the file. |
+| `indoor_humidity_pct`      | `zoneHumidity`                  | %RH        | 83    | "The average humidity." In these data it equals `thermostat_humidity_pct` in every row where both exist.                                                                                                                                                                                                                                                                                                                                    |
+| `thermostat_temp_f`        | thermostat's temperature sensor | °F         | 81    | The thermostat's own built-in temperature sensor. It can differ from `indoor_temp_f` by several degrees when other sensors are averaged in, or when the thermostat sits near a heat source.                                                                                                                                                                                                                                                 |
+| `thermostat_humidity_pct`  | thermostat's humidity sensor    | %RH        | 81    | The thermostat's own humidity sensor.                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `remote_sensor_<n>_temp_f` | remote sensor's temperature     | °F         | 62    | Temperature from remote room sensor `n`. Sensors are identified by number only. Blank when the sensor wasn't reporting. A few read far outside room temperature; see `data/anomalies.md`.                                                                                                                                                                                                                                                   |
+| `outdoor_temp_f`           | `outdoorTemp`                   | °F         | 83    | "The outdoor temperature", from ecobee's weather data for "the thermostat's location", not a sensor at the house. In these data it updates about 30 times a day and repeats between updates.                                                                                                                                                                                                                                                |
+| `wind_speed_kmh`           | `wind`                          | km/h       | 82    | "The wind speed." In these data it is 0 or blank in every row of every file, so it carries no information.                                                                                                                                                                                                                                                                                                                                  |
+| `heat_stage_1_sec`         | `auxHeat1`                      | s, 0–300   | 83    | "The auxiliary heat runtime": furnace runtime. It counts all heating time, including time on stage 2, so it's total furnace runtime. In these data, every row with 300 s of stage 2 also has 300 s here. On a two-stage furnace, low-fire time is `heat_stage_1_sec - heat_stage_2_sec`.                                                                                                                                                    |
+| `heat_stage_2_sec`         | `auxHeat2`                      | s, 0–300   | 12    | "The auxiliary 2nd stage heat runtime": seconds on high fire. Only in two-stage houses whose thermostats control the staging.                                                                                                                                                                                                                                                                                                               |
+| `cool_stage_1_sec`         | `compCool1`                     | s, 0–300   | 82    | "The compressor cool runtime": seconds of air conditioning, including any time on stage 2.                                                                                                                                                                                                                                                                                                                                                  |
+| `cool_stage_2_sec`         | `compCool2`                     | s, 0–300   | 5     | "The compressor 2nd stage cool runtime."                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `fan_sec`                  | `fan`                           | s, 0–300   | 83    | "The fan runtime": seconds the thermostat ran the fan. If the thermostat isn't set to control the fan during heating, the blower is "controlled by furnace" (ecobee's `fanControlRequired` setting). The thermostat then logs little or no fan time while heating, as 23 thermostats here do (see `data/anomalies.md`). The fan can also run on briefly after a cycle (ecobee's "dissipation time").                                        |
 
 Because a reading is taken at the start of the interval, `system_mode` and the
 runtime columns can disagree within a row:
@@ -468,6 +520,60 @@ and the manufacturer's rated (sea-level) values.
 
 Many two-stage furnaces pick their own stage: their thermostats log a single
 heating stage. `data/anomalies.md` lists them.
+
+### `data/manual_j/`
+
+Results of ACCA Manual J load calculations (79) and energy audits (4): 83
+reports for 71 houses. Houses 00025, 00054, 00060, and 00073 have none; 11
+houses have more than one. Two files, each with one row per report in the same
+order:
+
+- `metadata.csv`: what kind of report it is, and who did it, how, and with what
+  software.
+- `design_loads.csv`: design conditions, heating and cooling loads, and sensible
+  heat ratio.
+
+`house_id` (zero-padded, five digits) and `manual_j_id` (the report's number
+within the house, counting from 1) are the first two columns of each file and
+identify the report.
+
+- **Values are as printed in the report,** including the design temperatures,
+  which can differ from `design_load_settings.csv`. A load part printed on several
+  lines is the sum. A blank means the report doesn't print the value.
+- **Energy audits** give loads before and after proposed upgrades; these are the
+  loads before.
+
+"Reports" is the number of reports, of 83, with a value.
+
+`metadata.csv`:
+
+| Column             | Reports | Meaning                                                                                                                                                              |
+| ------------------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `report_type`      | 83      | `manual_j` or `energy_audit` (houses 00028, 00029, and 00069)                                                                                                        |
+| `assessment_mode`  | 83      | `remote` (44; calculated without visiting the house) or `in_person` (39)                                                                                             |
+| `assessor_id`      | 83      | Number standing for the company or person that did the calculation                                                                                                   |
+| `software`         | 83      | `cool_calc` (54), `right_suite_universal` (14), `ess_load_analyzer` (5), `energygauge` (3), `conduit_tech` (2), `snugg_pro` (2), `neat` (2), or `right_j_mobile` (1) |
+| `manual_j_edition` | 72      | Manual J edition the report names: `7` or `8`                                                                                                                        |
+| `weather_station`  | 76      | Weather station of the design conditions                                                                                                                             |
+
+`design_loads.csv`:
+
+| Column                                                                                                                                                          | Reports | Meaning                                                                                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `heating_design_outdoor_temp_f`, `heating_design_indoor_temp_f`                                                                                                 | 81      | Heating design temperatures, °F                                                                                                                                       |
+| `cooling_design_outdoor_temp_f`, `cooling_design_indoor_temp_f`                                                                                                 | 81      | Cooling design temperatures, °F                                                                                                                                       |
+| `cooling_design_indoor_rh_pct`                                                                                                                                  | 74      | Indoor relative humidity for cooling, %                                                                                                                               |
+| `cooling_design_grains`                                                                                                                                         | 79      | Outdoor minus indoor humidity at the cooling design condition, grains of water per lb of dry air                                                                      |
+| `cooling_daily_range`                                                                                                                                           | 79      | Class of the daily outdoor temperature swing: `medium` or `high`                                                                                                      |
+| `heating_load_btuh`                                                                                                                                             | 83      | Heating load, BTU/h. Where a report prints the parts below, they add up to it                                                                                         |
+| `heating_wall_btuh`, `heating_window_btuh`, `heating_door_btuh`, `heating_ceiling_btuh`, `heating_floor_btuh`, `heating_infiltration_btuh`, `heating_duct_btuh` | 76      | Parts of the heating load, BTU/h. Walls include below-grade walls, and windows include skylights. In NEAT reports, floors are the foundation, basement walls included |
+| `heating_ventilation_btuh`                                                                                                                                      | 74      | Mechanical ventilation part of the heating load, BTU/h                                                                                                                |
+| `heating_humidification_btuh`, `heating_piping_btuh`                                                                                                            | 71      | Winter humidification and hot-water piping parts of the heating load, BTU/h                                                                                           |
+| `cooling_sensible_btuh`                                                                                                                                         | 83      | Sensible cooling load, BTU/h; in Right-Suite reports, before `rate_swing_multiplier`                                                                                  |
+| `cooling_latent_btuh`                                                                                                                                           | 83      | Latent cooling load, BTU/h                                                                                                                                            |
+| `cooling_total_btuh`                                                                                                                                            | 80      | Total cooling load, BTU/h: sensible (times `rate_swing_multiplier` in Right-Suite reports) plus latent                                                                |
+| `rate_swing_multiplier`                                                                                                                                         | 14      | Factor Right-Suite applies to the sensible load to size equipment                                                                                                     |
+| `sensible_heat_ratio`                                                                                                                                           | 70      | Sensible ÷ (sensible + latent), without the multiplier                                                                                                                |
 
 ### `data/utility_bill/house_<house_id>/`
 
@@ -566,13 +672,16 @@ re-executes the code, so new data show up without editing the notebooks.
 | `notebooks/thermostat/design_load_summary.qmd` | Summary of the houses in one `just thermostat-design-load all` run, placed first in the combined PDF: R² histogram, interpolated and extrapolated houses, and results by house.                                                                                                                                                                                                                                                                |
 | `notebooks/metadata_analysis.qmd`              | Metadata of all houses: histograms of conditioned floor area, construction year, elevation, rated heating output, AFUE, and design outdoor temperature; bar charts of floors and furnace staging; houses per state; rated heating output against floor area.                                                                                                                                                                                   |
 | `notebooks/bill/eda.qmd`                       | Utility-bill exploration for one house. Joins each billing period to the mean thermostat indoor temperature (or 70 °F if `data_thermostat_1.csv` is missing) and ERA5 `outdoor_temp_c` from `data/weather/utility_bill/`, finds the $\Delta T$ threshold that splits baseload from heating months, and plots monthly average heat supply against $\Delta T$.                                                                                   |
+| `notebooks/bill/design_load.qmd`               | Heating design load for one house from its utility bills. Fits the 1R1C model to the billing periods above the $\Delta T$ threshold, and plots the 95% prediction interval and the 95% Bayesian bootstrap confidence interval at the design condition side by side (see below).                                                                                                                                                                |
 
 The per-house thermostat and bill notebooks read the house number from the
 `HOUSE_ID` environment variable (set for you by `just thermostat-eda <id>`,
-`just thermostat-design-load <id>`, and `just bill-eda <id>`). The design-load
-summary reads the houses of the run from `HOUSE_IDS`. The design-load
-notebooks read their options from `EXCLUDE_ANOMALIES` and
-`EXCLUDE_SMALL_SAMPLES` (`1` turns an option on). The thermostat EDA shows each
+`just thermostat-design-load <id>`, `just bill-eda <id>`, and
+`just bill-design-load <id>`). The design-load
+summary reads the houses of the run from `HOUSE_IDS`. The design-load notebooks read their
+options from `EXCLUDE_ANOMALIES` (thermostat only), `EXCLUDE_SMALL_SAMPLES`, and
+`SHIFTED_DATES` (bills only; `1` turns an option on), and a house's period from `PERIOD` (`before` or
+`after`, for house 00069). The thermostat EDA shows each
 thermostat CSV on its own page; the design-load notebook combines them.
 
 ### One series per house
@@ -589,13 +698,10 @@ flags. The rules:
   300 s, is the upper bound. Over house 00050's record they differ by 1.2%
   (750 h against 759 h of furnace runtime).
 - **Several units:** their heat supplies are summed.
-- **Indoor temperature** is the thermostat's own sensor, `thermostat_temp_f`,
-  not `indoor_temp_f`, which averages the comfort setting's sensors, remote
-  sensors included. With several thermostats it's the mean of their sensors,
-  and so is the setpoint. Houses 00032 and 00070 have no `thermostat_temp_f`
-  and no remote sensors, so they use `indoor_temp_f`. Some thermostat sensors
-  read warm (houses 00061, 00013, 00067); the report shows each one's winter
-  offset from ecobee's average.
+- **Indoor temperature** is `indoor_temp_f`, ecobee's average over the comfort
+  setting's sensors, which the thermostat controls on. With several thermostats
+  it's the mean of their averages, and so is the setpoint. The report shows how
+  far each thermostat's own sensor reads from ecobee's average in winter.
 - **Weather** (outdoor temperature, wind speed, solar radiation) is the
   house's hourly ERA5 file in `data/weather/thermostat/`, interpolated to the
   5-minute timestamps. It's blank outside the file's coverage.
@@ -625,6 +731,8 @@ there defines every column.
 averages, using the house's method, night window, and design temperatures in
 `data/metadata/design_load_settings.csv`:
 
+- **Periods.** A house with an `envelope_upgrade` window is fitted once before it
+  and once after.
 - **Nights.** Intervals missing heat, indoor, or outdoor temperature are left
   out, and with `--exclude-anomalies` so are intervals inside an exclusion
   window. Then one segment is cut per night:
@@ -651,6 +759,40 @@ averages, using the house's method, night window, and design temperatures in
 - **Small samples.** With `--exclude-small-samples`, a house with fewer than 30
   nights fitted (`MIN_FITTED_NIGHTS` in `utils/design_load.py`) gets no design
   load.
+
+### Design load from utility bills
+
+`utils/bill_design_load.py` estimates each house's design load from its billing
+periods, using the design temperatures in
+`data/metadata/design_load_settings.csv`:
+
+- **Billing periods.** `start_date` to `end_date`, except in houses with
+  `date_raw`. There, each period runs from the previous source date to the day
+  before its own: for month labels, the calendar month before the label (house
+  00056: the labelled month). With `--shifted-dates`, `start_date` to `end_date`
+  in every house. Periods not covered by the house's weather file are left out. House 00069 is fitted once before its envelope upgrade and once
+  after.
+- **Balance point.** Periods whose mean ΔT is above τ* are fitted. τ* is the
+  period mean ΔT that minimizes the RMSE of a constant mean at or below it and a
+  linear fit above it (`utils.bill.find_optimal_threshold`, also used by
+  `notebooks/bill/eda.qmd`).
+- **Heat supply.** `consumption_btu` × equipment efficiency, divided by the
+  period's hours. Efficiency is the mean of the rated AFUE and rated output ÷
+  rated input (`utils.equipment.equipment_efficiency`). House 00003 has no rated
+  AFUE, so its efficiency is rated output ÷ rated input.
+- **ΔT.** Mean indoor temperature minus hourly outdoor temperature, with each
+  hour floored at zero, averaged over the period. Indoor temperature is the mean
+  of `indoor_temp_f` in `data_thermostat_1.csv`, or 70 °F without a thermostat.
+- **Fit.** Heat supply = UA × ΔT − internal gains, by least squares with both
+  coefficients non-negative.
+- **95% prediction interval.** The same formula as for the thermostat data.
+- **95% confidence interval.** Bayesian bootstrap: 10,000 refits
+  (`BOOTSTRAP_SAMPLES`), each with Dirichlet(1, …, 1) weights on the fitted
+  periods. The interval is the 2.5th to 97.5th percentile of the refits' heat
+  supply at the design ΔT.
+- **Small samples.** With `--exclude-small-samples`, a house whose billing
+  periods cover fewer than 360 days (12 months of 30 days, `MIN_BILLED_DAYS`)
+  gets no design load.
 
 ## For contributors
 
@@ -679,23 +821,24 @@ something, run it again to confirm the tree is clean.
 
 ### Layout
 
-| Path                         | Purpose                                                                                                                                        |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `data/metadata/`             | Homeowner survey responses and per-house design-load settings.                                                                                 |
-| `data/equipment/`            | Heating equipment specs per house and thermostat.                                                                                              |
-| `data/thermostat/`           | Per-house thermostat CSVs, one folder per `house_id`.                                                                                          |
-| `data/utility_bill/`         | Per-house gas-bill CSVs, one folder per `house_id`.                                                                                            |
-| `data/weather/thermostat/`   | Hourly ERA5 weather per house, one file per `house_id`.                                                                                        |
-| `data/weather/utility_bill/` | Hourly ERA5 weather over each house's billing periods, one file per `house_id`.                                                                |
-| `data/geo/`                  | Climate-zone, state-outline, and gazetteer files for maps.                                                                                     |
-| `context/`                   | Research notes with sources: equipment specs, altitude rules, bill periods, bill units, and Manual J design temperatures (`context/sources/`). |
-| `utils/`                     | Python helpers for the notebooks (loading and combining data, altitude derate, time-zone checks, merging report PDFs).                         |
-| `notebooks/`                 | Quarto notebooks.                                                                                                                              |
-| `figures/`                   | Scripts that save single figures to `output/figures/`.                                                                                         |
-| `output/`                    | Built reports. Not committed.                                                                                                                  |
-| `Justfile`                   | The `just` commands listed above.                                                                                                              |
-| `style/`                     | The figure standard (`FIGURE_STYLE.md`, implemented in `utils/style.py`) and TeX Gyre Termes, the font used in every PDF and figure.           |
-| `pyproject.toml`             | Python version and dependencies, including Quarto.                                                                                             |
-| `uv.lock`                    | Exact dependency versions. Commit changes to it.                                                                                               |
-| `_quarto.yml`                | Quarto project settings.                                                                                                                       |
-| `.pre-commit-config.yaml`    | Formatting and lint hooks run by `just check` and on commit.                                                                                   |
+| Path                         | Purpose                                                                                                                                         |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `data/metadata/`             | Homeowner survey responses and per-house design-load settings.                                                                                  |
+| `data/equipment/`            | Heating equipment specs per house and thermostat.                                                                                               |
+| `data/manual_j/`             | Manual J and energy-audit results: metadata and loads.                                                                                          |
+| `data/thermostat/`           | Per-house thermostat CSVs, one folder per `house_id`.                                                                                           |
+| `data/utility_bill/`         | Per-house gas-bill CSVs, one folder per `house_id`.                                                                                             |
+| `data/weather/thermostat/`   | Hourly ERA5 weather per house, one file per `house_id`.                                                                                         |
+| `data/weather/utility_bill/` | Hourly ERA5 weather over each house's billing periods, one file per `house_id`.                                                                 |
+| `data/geo/`                  | Climate-zone, state-outline, and gazetteer files for maps.                                                                                      |
+| `context/`                   | Research notes with sources: equipment specs, altitude rules, bill periods, bill units, and Manual J design temperatures (`context/sources/`).  |
+| `utils/`                     | Python helpers for the notebooks and figures (loading and combining data, design-load fits, altitude derate, maps, style, merging report PDFs). |
+| `notebooks/`                 | Quarto notebooks.                                                                                                                               |
+| `figures/`                   | Scripts that save single figures and their captions to `output/figures/`.                                                                       |
+| `output/`                    | Built reports. Not committed.                                                                                                                   |
+| `Justfile`                   | The `just` commands listed above.                                                                                                               |
+| `style/`                     | The figure standard (`FIGURE_STYLE.md`, implemented in `utils/style.py`) and TeX Gyre Termes, the font used in every PDF and figure.            |
+| `pyproject.toml`             | Python version and dependencies, including Quarto.                                                                                              |
+| `uv.lock`                    | Exact dependency versions. Commit changes to it.                                                                                                |
+| `_quarto.yml`                | Quarto project settings.                                                                                                                        |
+| `.pre-commit-config.yaml`    | Formatting and lint hooks run by `just check` and on commit.                                                                                    |

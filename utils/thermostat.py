@@ -15,12 +15,10 @@ How thermostats and units are combined:
   calls, capped at the interval length, is the upper bound
   (``runtime_upper_secs`` in ``HouseData.unit_series``).
 - **Several units.** Their heat supplies are summed.
-- **Indoor temperature** is each thermostat's own sensor,
-  ``thermostat_temp_f``, not ``indoor_temp_f``, which is ecobee's average over
-  the sensors in the active comfort setting, remote sensors included. Files
-  without ``thermostat_temp_f`` (houses with no remote sensors) use
-  ``indoor_temp_f``. With several thermostats, indoor temperature and heating
-  setpoint are the mean over the thermostats.
+- **Indoor temperature** is ``indoor_temp_f``, ecobee's average over the sensors
+  in the active comfort setting, which the thermostat controls on. With several
+  thermostats, indoor temperature and heating setpoint are the mean over the
+  thermostats.
 - **Weather** (outdoor temperature, wind speed, solar radiation) is the
   house's hourly ERA5 file, ``data/weather/thermostat/house_#####.csv``,
   interpolated to the 5-minute timestamps. It is blank outside the file's
@@ -122,7 +120,7 @@ COLUMNS: dict[str, tuple[str, str]] = {
     ),
     "indoor_temp_c": (
         "°C",
-        "Thermostat's own sensor; the mean over thermostats if there are several",
+        "ecobee's sensor average; the mean over thermostats if there are several",
     ),
     "heat_setpoint_c": ("°C", "Heating setpoint; the mean over thermostats"),
     "outdoor_temp_c": (
@@ -167,9 +165,9 @@ class HouseData:
     - ``units``: one row per heating unit, with the thermostats that control
       it, how it stages, its outputs at the house's elevation, and the
       on-delay used.
-    - ``thermostats``: one row per thermostat, with its unit, the indoor
-      column used, whether it has remote sensors, and how far its own sensor
-      reads from ecobee's sensor average in winter.
+    - ``thermostats``: one row per thermostat, with its unit, whether it has
+      remote sensors, and how far its own sensor reads from ecobee's sensor
+      average in winter (NaN if the file lacks it).
     - ``unit_series``: per unit, the runtime, cycle starts, and heat behind
       ``data``, keyed by ``equipment_id``.
     - ``notes``: data gaps and defaults applied, as sentences.
@@ -219,8 +217,9 @@ def exclusion_windows(house_id: int) -> pd.DataFrame:
     """The house's exclusion windows, from ``data/metadata/design_load_settings.csv``.
 
     One row per window: ``start`` is the first reading to drop, ``end`` the
-    first to keep, and ``reason`` is ``heating_failure`` or
-    ``indoor_unrepresentative``. Empty if the house has none.
+    first to keep, and ``reason`` is ``heating_failure``,
+    ``indoor_unrepresentative``, or ``envelope_upgrade`` (which splits the house's
+    record in two, see ``utils.periods``). Empty if the house has none.
     """
     path = project_root() / "data" / "metadata" / "design_load_settings.csv"
     table = pd.read_csv(path, dtype=str, keep_default_na=False)
@@ -241,13 +240,6 @@ def exclusion_windows(house_id: int) -> pd.DataFrame:
     windows["start"] = pd.to_datetime(windows["start"])
     windows["end"] = pd.to_datetime(windows["end"])
     return windows
-
-
-def indoor_column(frame: pd.DataFrame) -> str:
-    """The thermostat's own sensor, or ``indoor_temp_f`` if the file lacks it."""
-    return (
-        "thermostat_temp_f" if "thermostat_temp_f" in frame.columns else "indoor_temp_f"
-    )
 
 
 def _has_remote_sensors(frame: pd.DataFrame) -> bool:
@@ -365,13 +357,12 @@ def _units(rows: pd.DataFrame, frames: dict[int, pd.DataFrame]) -> pd.DataFrame:
 
 
 def _thermostats(rows: pd.DataFrame, frames: dict[int, pd.DataFrame]) -> pd.DataFrame:
-    """One row per thermostat: its unit, indoor column, and sensor offset."""
+    """One row per thermostat: its unit, remote sensors, and sensor offset."""
     records = []
     for row in rows.itertuples():
         frame = frames[int(row.thermostat_id)]
-        column = indoor_column(frame)
         offset = np.nan
-        if column == "thermostat_temp_f" and "indoor_temp_f" in frame.columns:
+        if "thermostat_temp_f" in frame.columns:
             winter = frame.index.month.isin(WINTER_MONTHS)
             difference = frame["thermostat_temp_f"] - frame["indoor_temp_f"]
             offset = float(difference.loc[winter].mean())
@@ -379,7 +370,6 @@ def _thermostats(rows: pd.DataFrame, frames: dict[int, pd.DataFrame]) -> pd.Data
             {
                 "thermostat_id": int(row.thermostat_id),
                 "equipment_id": int(row.equipment_id),
-                "indoor_column": column,
                 "remote_sensors": _has_remote_sensors(frame),
                 "winter_offset_f": offset,
             }
@@ -533,19 +523,6 @@ def load_house(house_id: int) -> HouseData:
             TIMESTEP_SECS * len(gas)
         )
 
-    indoor_f = pd.DataFrame(
-        {
-            t: (
-                frames[t][column].reindex(index)
-                if column in frames[t].columns
-                else pd.Series(np.nan, index=index)
-            )
-            for t, column in zip(
-                thermostats.thermostat_id, thermostats.indoor_column, strict=True
-            )
-        },
-        index=index,
-    )
     settings = _column(frames, "system_setting", index)
     heating_enabled = pd.Series(
         settings.isin(HEATING_SETTINGS).all(axis=1), dtype="boolean"
@@ -560,7 +537,9 @@ def load_house(house_id: int) -> HouseData:
             "heat_supplied_low_fire_kw": summed("heat_low_fire_kw"),
             "heat_supplied_high_fire_kw": summed("heat_high_fire_kw"),
             "runtime_frac": runtime_frac,
-            "indoor_temp_c": fahrenheit_to_celsius(_mean_if_complete(indoor_f)),
+            "indoor_temp_c": fahrenheit_to_celsius(
+                _mean_if_complete(_column(frames, "indoor_temp_f", index))
+            ),
             "heat_setpoint_c": fahrenheit_to_celsius(
                 _mean_if_complete(_column(frames, "heat_setpoint_f", index))
             ),

@@ -13,8 +13,8 @@ that are in `context/altitude_derating.md`.
   listings (retrieved 2026-11-30). Where a source clearly disagreed, the
   source's value is used.
 - **On-delay.** Most `on_delay` values are brand defaults, not model-specific:
-  Carrier/Bryant/Payne/ICP family 35 s, Trane/American Standard 20 s, Rheem
-  33 s, Goodman/Daikin 25 s, Lennox family 38 s, York family 21 s. Houses 3
+  Carrier/Bryant/Payne/ICP family 35 s, Trane/American Standard 20 s,
+  Rheem/Ruud 33 s, Goodman/Daikin 25 s, Lennox family 38 s, York family 21 s. Houses 3
   (GE, 29 s), 14 (Nordyne, 45 s), 74 (Carrier, 45 s), and 75 (Heat
   Controller, 29 s) have their own values. House 54 (Nordyne) has none; the analysis uses 35 s.
 
@@ -103,8 +103,8 @@ are listed below the table.
 | 53    | American Standard AUD080C936H4              | 80,000         | 64,000         | 0.80  | partly     | Output is 0.8 × input, a calculation rather than a rating; consistent with 80% Trane/American Standard units of this size.                                                                                            |          |
 | 54    | Nordyne FG7SC072D24B                        | 72,000         | 66,000         | 0.921 | confirmed  | No on-delay on record; the analysis uses 35 s.                                                                                                                                                                        | S44      |
 | 55    | Daikin GM9C961004CNAB                       | 70,000/100,000 | 67,200/96,000  | 0.961 | confirmed  |                                                                                                                                                                                                                       | S42      |
-| 56    | Rheem 80PS10EDR01                           | 100,000        | 80,000         | 0.80  | unverified | Model not found.                                                                                                                                                                                                      |          |
-| 57    | Rheem 80PS10ECR01                           | 100,000        | 80,000         | 0.80  | unverified | Model not found.                                                                                                                                                                                                      |          |
+| 56    | Ruud 80PS10EDR01                            | 100,000        | 80,000         | 0.80  | partly     | Input confirmed: "10" in an 80PS model number is 100,000 BTU/h, natural gas. Output is 0.80 × input.                                                                                                                  | S50      |
+| 57    | Ruud 80PS10ECR01                            | 100,000        | 80,000         | 0.80  | partly     | Input confirmed: "10" in an 80PS model number is 100,000 BTU/h, natural gas. Output is 0.80 × input.                                                                                                                  | S50      |
 | 58    | Payne PG95XAT42060BAAA                      | 39,000/60,000  | 38,000/58,000  | 0.96  | confirmed  |                                                                                                                                                                                                                       | S18      |
 | 59    | Rheem R92PA1151524M8A                       | 112,000        | 104,160        | 0.92  | partly     | Input and AFUE confirmed. Output is 0.93 × input, a calculation rather than a rating; a Ruud sibling of the same size suggests about 103,000.                                                                         | S47      |
 | 60    | Trane TUC080C942B7                          | 80,000         | 74,000         | 0.921 | partly     | TUC is Trane's XE90 line (92.1%).                                                                                                                                                                                     | S36      |
@@ -179,6 +179,7 @@ manufacturer.
 - S47: Rheem R92PA1151524MSA listing, <https://test1api.wolseleyexpress.com/en/RHER92PA1151524MSA>
 - S48: Trane/American Standard Installer's Guide 18-CD29D1-9 (AUH1/ADH1), <https://inspectapedia.com/heat/American-Standard-AUH1-ADH1-Trane-Series-Furnace-Installation-Manual.pdf>
 - S49: Carrier 59MN7A product data, catalog no. 59MN7A---08PD, <https://www.shareddocs.com/hvac/docs/1009/Public/03/59MN7A-08PD.pdf>
+- S50: Rheem 80PS parts list, Form No. 92-42805-80PS, 23 June 2014, model number explanation, <http://www.rheempartslists.net/92-42805-80PS.pdf>
 
 When editing this file, use house, thermostat, and unit numbers only. Never
 write people's names, the private house keys, or addresses here.

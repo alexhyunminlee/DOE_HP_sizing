@@ -1,14 +1,11 @@
 """Two days of heating setpoint and indoor temperature, with fitted nights shaded.
 
-``just thermostat-data-selection`` saves one page per house to
-``output/figures/thermostat_data_selection_all_houses.pdf``, each titled with
-the house number and the dates shown.
-``just thermostat-data-selection <house_id>`` saves that house's figure,
-without a title, to ``output/figures/thermostat_data_selection.png``;
-add ``--start YYYY-MM-DD`` to start at noon on that day. Text is in Times New
-Roman.
+``just thermostat-data-selection <house_id>`` saves the house's figure to
+``output/figures/thermostat_data_selection.png``; add ``--start YYYY-MM-DD`` to
+start at noon on that day. A house with separate periods (``utils.periods``)
+also needs ``--period <name>``. Text is in Times New Roman.
 
-Each figure covers ``PERIOD`` from noon, with the series averaged over
+The figure covers ``PERIOD`` from noon, with the series averaged over
 ``RESAMPLE``. By default the period starts at the noon before the first night
 that is kept by the runtime filter (low-fire series where the two heat series
 differ) and followed by another kept night. The segments of the kept nights in
@@ -25,16 +22,15 @@ matplotlib.use("Agg")
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import pandas as pd
-from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
 from matplotlib.ticker import FormatStrFormatter, MaxNLocator
 
 from utils.design_load import (
     HouseAnalysis,
     analyze_house,
-    design_load_house_ids,
     design_settings,
 )
+from utils.periods import house_period, take_option
 from utils.style import (
     DATA_SELECTION,
     DATA_SELECTION_INDOOR_COLOR,
@@ -48,10 +44,9 @@ from utils.style import (
     apply_style,
 )
 from utils.thermostat import HEAT_SERIES, load_house
-from utils.utils import project_root
+from utils.utils import project_root, save_caption
 
 OUTPUT_DIR = project_root() / "output" / "figures"
-ALL_HOUSES = OUTPUT_DIR / "thermostat_data_selection_all_houses.pdf"
 PERIOD = pd.Timedelta(hours=51)
 RESAMPLE = "15min"
 TIMESTEP = pd.Timedelta(minutes=5)  # of the thermostat series
@@ -83,7 +78,6 @@ def plot_data_selection(
     data: pd.DataFrame,
     segments: pd.DataFrame,
     start: pd.Timestamp,
-    title: str | None = None,
 ) -> Figure:
     """Setpoint and indoor temperature over ``PERIOD``, kept nights shaded."""
     end = start + PERIOD
@@ -136,71 +130,52 @@ def plot_data_selection(
         framealpha=1.0,
         prop={"family": PAPER_FONT, "size": DATA_SELECTION_LEGEND_SIZE},
     )
-    if title:
-        axis.set_title(title, fontsize=DATA_SELECTION_LABEL_SIZE, **font)
     figure.tight_layout()
     return figure
 
 
-def house_inputs(house_id: int) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """The house's 5-minute series and its kept night segments."""
+def house_inputs(house_id: int, period: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The 5-minute series of the house's period and its kept night segments."""
+    record = house_period(house_id, period)
     house = load_house(house_id)
+    data = record.clip(house.data)
     series = (
         dict(HEAT_SERIES) if house.stage_unlogged else {"both": HEAT_SERIES["low fire"]}
     )
-    analysis = analyze_house(house.data, design_settings(house_id), series)
-    return house.data, kept_segments(analysis)
+    analysis = analyze_house(data, design_settings(house_id), series)
+    return data, kept_segments(analysis)
 
 
 def main(arguments: list[str]) -> None:
-    start_text = None
-    if "--start" in arguments:
-        position = arguments.index("--start")
-        start_text = arguments[position + 1 : position + 2]
-        arguments = arguments[:position] + arguments[position + 2 :]
-    if (
-        len(arguments) > 1
-        or not all(a.isdigit() for a in arguments)
-        or start_text == []
-        or (start_text and not arguments)
-    ):
-        sys.exit("Usage: thermostat_data_selection [house_id [--start YYYY-MM-DD]]")
+    period, arguments = take_option(arguments, "--period")
+    start_text, arguments = take_option(arguments, "--start")
+    if len(arguments) != 1 or not arguments[0].isdigit():
+        sys.exit(
+            "Usage: thermostat_data_selection <house_id> [--period <name>] "
+            "[--start YYYY-MM-DD]"
+        )
     apply_style()
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    if arguments:
-        house_id = int(arguments[0])
-        data, segments = house_inputs(house_id)
-        start = (
-            pd.Timestamp(start_text[0]) + NOON
-            if start_text
-            else default_start(segments)
-        )
-        if start is None:
-            sys.exit(f"House {house_id} has no night kept for the fit.")
-        output = OUTPUT_DIR / "thermostat_data_selection.png"
-        figure = plot_data_selection(data, segments, start)
-        figure.savefig(output)
-        plt.close(figure)
-        print(f"House {house_id}: from {start:%Y-%m-%d %H:%M}.")
-        print(f"Saved {output.relative_to(project_root())}")
-        return
-
-    skipped = []
-    with PdfPages(ALL_HOUSES) as pdf:
-        for house_id in design_load_house_ids():
-            data, segments = house_inputs(house_id)
-            start = default_start(segments)
-            if start is None:
-                skipped.append(str(house_id))
-                continue
-            title = f"House {house_id}: {start:%Y-%m-%d} to {start + PERIOD:%Y-%m-%d}"
-            figure = plot_data_selection(data, segments, start, title)
-            pdf.savefig(figure)
-            plt.close(figure)
-    if skipped:
-        print(f"Left out (no night kept for the fit): {', '.join(skipped)}.")
-    print(f"Saved {ALL_HOUSES.relative_to(project_root())}")
+    house_id = int(arguments[0])
+    try:
+        data, segments = house_inputs(house_id, period)
+    except ValueError as error:
+        sys.exit(str(error))
+    start = pd.Timestamp(start_text) + NOON if start_text else default_start(segments)
+    if start is None:
+        sys.exit(f"House {house_id} has no night kept for the fit.")
+    output = OUTPUT_DIR / "thermostat_data_selection.png"
+    figure = plot_data_selection(data, segments, start)
+    figure.savefig(output)
+    plt.close(figure)
+    save_caption(
+        output,
+        "Data pre-processing for night setback schedules. Each pink-shaded period "
+        "is one night, within which data are time-averaged before model fitting.",
+    )
+    print(f"House {house_id}: from {start:%Y-%m-%d %H:%M}.")
+    print(f"Saved {output.relative_to(project_root())}")
 
 
 if __name__ == "__main__":

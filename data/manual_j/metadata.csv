@@ -1,0 +1,84 @@
+house_id,manual_j_id,report_type,assessment_mode,assessor_id,software,manual_j_edition,weather_station
+00001,1,manual_j,remote,1,cool_calc,8,Bloomington (Columbus DD)
+00001,2,manual_j,in_person,2,cool_calc,8,Bloomington (Columbus DD)
+00002,1,manual_j,remote,1,cool_calc,8,"Houston, D.W. Hooks Memorial AP"
+00003,1,manual_j,remote,1,cool_calc,8,Jordan RAMOS
+00004,1,manual_j,remote,1,cool_calc,8,Detroit Metropolitan AP
+00004,2,manual_j,in_person,3,cool_calc,8,Detroit Metropolitan AP
+00005,1,manual_j,remote,1,cool_calc,8,Davenport Municipal AP
+00006,1,manual_j,in_person,4,cool_calc,8,Indianapolis IAP
+00007,1,manual_j,in_person,5,right_suite_universal,8,"New Castle, DE, US"
+00008,1,manual_j,in_person,6,right_suite_universal,7,"St. Louis Intl AP, MO, US"
+00008,2,manual_j,in_person,6,ess_load_analyzer,,
+00009,1,manual_j,remote,1,cool_calc,8,Anderson (Indianapolis DD)
+00010,1,manual_j,remote,1,cool_calc,8,Fort Collins AWOS
+00011,1,manual_j,in_person,6,ess_load_analyzer,,
+00011,2,manual_j,remote,1,cool_calc,8,"St. Louis, Spirit Of St. Louis AP"
+00011,3,manual_j,in_person,6,right_suite_universal,7,"St. Louis, Lambert IAP, MO, US"
+00012,1,manual_j,remote,1,cool_calc,8,Youngstown Regional AP
+00013,1,manual_j,in_person,7,right_j_mobile,8,"Allentown, PA, US"
+00014,1,manual_j,remote,8,cool_calc,8,"Lafayette, Purdue Univ AP"
+00015,1,manual_j,remote,1,cool_calc,8,Helena Regional AP
+00016,1,manual_j,in_person,9,right_suite_universal,8,"Chicago Ohare Intl AP, IL, US"
+00017,1,manual_j,in_person,10,energygauge,8,"Tampa, FL"
+00018,1,manual_j,remote,8,cool_calc,8,"Lafayette, Purdue Univ AP"
+00019,1,manual_j,in_person,6,right_suite_universal,7,"St. Louis Intl AP, MO, US"
+00019,2,manual_j,in_person,6,ess_load_analyzer,,
+00020,1,manual_j,in_person,10,energygauge,8,"Fort Worth (All, TX"
+00021,1,manual_j,remote,1,cool_calc,8,"Pittsburgh, Allegheny Co. AP"
+00022,1,manual_j,remote,1,cool_calc,8,"Houston, William P. Hobby AP"
+00023,1,manual_j,remote,8,cool_calc,8,"Lafayette, Purdue Univ AP"
+00024,1,manual_j,remote,1,cool_calc,8,Akron-Canton Regional AP
+00026,1,manual_j,remote,1,cool_calc,8,Waukegan
+00026,2,manual_j,in_person,9,right_suite_universal,8,"Chicago Ohare Intl AP, IL, US"
+00027,1,manual_j,remote,1,cool_calc,8,"Madison, Dane Co. Regional AP"
+00028,1,energy_audit,in_person,11,snugg_pro,,
+00029,1,energy_audit,in_person,12,snugg_pro,,
+00030,1,manual_j,in_person,5,right_suite_universal,8,"Gaithersburg Montgomery, MD, US"
+00031,1,manual_j,remote,8,cool_calc,8,"Lafayette, Purdue Univ AP"
+00032,1,manual_j,in_person,4,cool_calc,8,Indianapolis IAP
+00033,1,manual_j,in_person,6,right_suite_universal,7,"St. Louis Intl AP, MO, US"
+00033,2,manual_j,in_person,6,ess_load_analyzer,,
+00034,1,manual_j,remote,8,cool_calc,8,"Lafayette, Purdue Univ AP"
+00035,1,manual_j,remote,1,cool_calc,8,Adrian
+00036,1,manual_j,in_person,3,cool_calc,8,Mount Clemens ANGB
+00037,1,manual_j,remote,8,cool_calc,8,"Lafayette, Purdue Univ AP"
+00038,1,manual_j,remote,8,cool_calc,8,"Lafayette, Purdue Univ AP"
+00039,1,manual_j,remote,8,cool_calc,8,"Lafayette, Purdue Univ AP"
+00040,1,manual_j,remote,8,cool_calc,8,"Lafayette, Purdue Univ AP"
+00040,2,manual_j,remote,1,cool_calc,8,"Lafayette, Purdue Univ AP"
+00041,1,manual_j,in_person,13,cool_calc,8,Colorado Springs Municipal AP
+00042,1,manual_j,remote,1,cool_calc,8,Grosse Isle AP
+00043,1,manual_j,in_person,9,right_suite_universal,8,"Chicago Ohare Intl AP, IL, US"
+00044,1,manual_j,in_person,10,energygauge,8,"Dallas (INTL), TX"
+00045,1,manual_j,remote,1,cool_calc,8,"Greensboro, Piedmont Triad IAP"
+00046,1,manual_j,in_person,6,ess_load_analyzer,,
+00046,2,manual_j,in_person,6,right_suite_universal,7,"St. Louis Intl AP, MO, US"
+00047,1,manual_j,remote,1,cool_calc,8,Fort Wayne IAP
+00048,1,manual_j,remote,1,cool_calc,8,Nashville IAP
+00048,2,manual_j,in_person,14,right_suite_universal,8,"Nashville Intl, TN, US"
+00049,1,manual_j,remote,1,cool_calc,8,Waukesha
+00050,1,manual_j,remote,1,cool_calc,8,Charleston IAP
+00051,1,manual_j,remote,8,cool_calc,8,"Lafayette, Purdue Univ AP"
+00052,1,manual_j,remote,1,cool_calc,8,Leesburg Executive AP
+00053,1,manual_j,remote,1,cool_calc,8,Tuscaloosa Municipal AP
+00055,1,manual_j,in_person,3,cool_calc,8,"South Bend, Michiana Regional AP"
+00056,1,manual_j,remote,1,cool_calc,8,San Antonio IAP
+00057,1,manual_j,remote,8,cool_calc,8,"Lafayette, Purdue Univ AP"
+00058,1,manual_j,in_person,5,right_suite_universal,8,"Philadelphia Intl, PA, US"
+00059,1,manual_j,remote,1,cool_calc,8,Lima
+00061,1,manual_j,in_person,3,cool_calc,8,Detroit Metropolitan AP
+00062,1,manual_j,in_person,9,right_suite_universal,8,"Chicago Ohare Intl AP, IL, US"
+00063,1,manual_j,remote,1,cool_calc,8,Minneapolis-St Paul IAP
+00064,1,manual_j,remote,1,cool_calc,8,Davis-Monthan AFB
+00065,1,manual_j,remote,1,cool_calc,8,"Lansing, Capital City AP"
+00066,1,manual_j,remote,1,cool_calc,8,Albuquerque IAP
+00067,1,manual_j,in_person,15,right_suite_universal,8,"Austin-Bergstrom Intl, TX, US"
+00068,1,manual_j,in_person,3,cool_calc,8,Detroit Metropolitan AP
+00069,1,energy_audit,in_person,16,neat,,COSPRGCO.WX
+00069,2,energy_audit,in_person,16,neat,,Colorado Springs Muni Ap
+00070,1,manual_j,in_person,4,cool_calc,8,Indianapolis IAP
+00071,1,manual_j,in_person,17,conduit_tech,,"DOBBINS AFB, GA"
+00072,1,manual_j,remote,1,cool_calc,8,Cedar Rapids Municipal AP
+00074,1,manual_j,in_person,18,conduit_tech,,"INDIANAPOLIS EXECUTIVE, IN"
+00075,1,manual_j,remote,1,cool_calc,8,Mount Pleasant

@@ -21,7 +21,7 @@ import matplotlib.pyplot as plt
 from utils.equipment import load_equipment
 from utils.metadata import house_rated_output_btuh
 from utils.style import PAPER_FONT, apply_style, plot_pie, plot_plain_histogram
-from utils.utils import BTUH_TO_KW, project_root
+from utils.utils import BTUH_TO_KW, project_root, save_caption
 
 OUTPUT_DIR = project_root() / "output" / "figures"
 OUTPUT_BINS = 15
@@ -59,9 +59,20 @@ def main() -> None:
         ),
         "heating_type_pie.png": plot_pie(heating_types),
     }
+    captions = {
+        "heating_output_histogram.png": (
+            f"Rated heating output of {len(output_kw)} houses, summed over each "
+            "house's units at their highest firing rate. Houses with electric "
+            "resistance heating are not included."
+        ),
+        "heating_type_pie.png": (
+            f"Number of houses by heating type ({heating_types.sum()} houses)."
+        ),
+    }
     for name, figure in figures.items():
         figure.savefig(OUTPUT_DIR / name)
         plt.close(figure)
+        save_caption(OUTPUT_DIR / name, captions[name])
         print(f"Saved {(OUTPUT_DIR / name).relative_to(project_root())}")
 
 

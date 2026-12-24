@@ -1,0 +1,196 @@
+---
+title: "Heating design load from utility bills"
+date: today
+number-sections: true
+format:
+  typst:
+    papersize: us-letter
+    margin:
+      x: 1in
+      y: 1in
+    fontsize: 11pt
+    mainfont: TeX Gyre Termes
+    # Fonts committed to the repo, so the PDF looks the same on every machine.
+    font-paths: ../../style/fonts
+execute:
+  echo: false
+  warning: false
+  # A reused kernel keeps the HOUSE_ID of whichever render started it.
+  daemon: false
+---
+
+This report estimates the house's heating design load from its utility bills. It
+fits a 1R1C model to the average heat supply and indoor-outdoor temperature
+difference ($\Delta T$) of the billing periods, and evaluates it at the design
+$\Delta T$ with two 95% intervals.
+
+````{python}
+#| output: asis
+
+import os
+import sys
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+
+# Quarto may run this notebook from its own folder, so locate the repo root
+# before importing project code.
+starts = [Path.cwd()]
+if project_dir := os.environ.get("QUARTO_PROJECT_DIR"):
+    starts.append(Path(project_dir))
+for start in starts:
+    for candidate in [start, *start.parents]:
+        if (candidate / "pyproject.toml").is_file():
+            sys.path.insert(0, str(candidate))
+            break
+    else:
+        continue
+    break
+
+from utils.bill import indoor_temperature_note
+from utils.bill_design_load import (
+    BOOTSTRAP_SAMPLES,
+    MIN_BILLED_DAYS,
+    analyze_bill,
+    plot_bill_design_load,
+)
+from utils.design_load import RunOptions
+from utils.style import apply_style
+from utils.utils import markdown_table
+
+apply_style()
+
+house_id = os.environ.get("HOUSE_ID", "").strip()
+if not house_id.isdigit():
+    message = "Set HOUSE_ID to a house number. Example: just bill-design-load 1"
+    raise SystemExit(message)
+house_id = int(house_id)
+options = RunOptions.from_env()
+
+try:
+    result = analyze_bill(
+        house_id,
+        os.environ.get("PERIOD", "").strip(),
+        shifted_dates=options.shifted_dates,
+    )
+except (FileNotFoundError, ValueError) as error:
+    raise SystemExit(str(error)) from error
+
+record, fit, settings = result.record, result.fit, result.settings
+periods = result.periods
+n_excluded = int((~periods["fitted"]).sum())
+excluded = options.exclude_small_samples and result.small_sample
+
+samples = (
+    f"Houses with fewer than {MIN_BILLED_DAYS} billed days are excluded "
+    "(`--exclude-small-samples`)."
+    if options.exclude_small_samples
+    else "Houses are fitted however few bills they have (run without "
+    "`--exclude-small-samples`)."
+)
+dates = (
+    "Billing periods use the shifted dates (`--shifted-dates`)."
+    if options.shifted_dates
+    else "Billing periods use the source dates (run without `--shifted-dates`)."
+)
+print(f"**Options.** {samples} {dates}\n")
+if excluded:
+    print(
+        f"**House {record.label} is excluded: its bills cover {result.billed_days} "
+        f"days, fewer than the {MIN_BILLED_DAYS} required by "
+        "`--exclude-small-samples`. No design load is reported.**\n"
+    )
+
+print("## Data and fit\n")
+if record.name:
+    print(
+        f"Billing periods and thermostat readings {record.describe()} (the "
+        "`envelope_upgrade` window in `data/metadata/design_load_settings.csv`).\n"
+    )
+print(indoor_temperature_note(result.threshold))
+if result.raw_dates:
+    print("Billing periods are taken from the source dates in `date_raw`.\n")
+elif result.has_raw_dates:
+    print(
+        "Billing periods are `start_date` to `end_date`, the placement that best fits "
+        "the house's heating (`context/bill_periods.md`).\n"
+    )
+else:
+    print(
+        "Billing periods are `start_date` to `end_date`; this house has no "
+        "`date_raw`.\n"
+    )
+for period in result.without_weather.itertuples():
+    print(
+        f"The period {period.start_date:%Y-%m-%d} to {period.end_date:%Y-%m-%d} is "
+        "left out: the weather file doesn't cover all of it.\n"
+    )
+print(
+    f"- **Bills:** {len(periods)} billing periods covering {result.billed_days} "
+    "days.\n"
+    f"- **Periods fitted:** {fit.n_days} of {len(periods)}, those with a mean "
+    rf"$\Delta T$ above the balance point $\tau^*$ = "
+    f"{result.threshold.threshold_c:.1f} °C. The other {n_excluded} are not "
+    "fitted.\n"
+    f"- **Heat supply:** billed energy × {result.efficiency:.3f}, the equipment "
+    "efficiency: the mean of the rated AFUE and rated output ÷ rated input "
+    "(`data/equipment/equipment.csv`), or the latter alone where no AFUE is "
+    "given.\n"
+    r"- **$\Delta T$:** indoor minus hourly outdoor temperature, floored at zero each "
+    "hour, averaged over the period.\n"
+    f"- **1R1C fit:** UA = {fit.ua_kw_per_k:.3f} kW/K "
+    f"({fit.ua_btuh_per_f:,.0f} BTU/h·°F), internal gains = "
+    f"{fit.internal_gain_kw:.2f} kW ({fit.internal_gain_btuh:,.0f} BTU/h), "
+    f"R² = {fit.r_squared:.2f}.\n"
+    f"- **Design condition:** {settings.design_indoor_temp_f:.0f} °F indoors and "
+    f"{settings.design_outdoor_temp_f:.0f} °F outdoors "
+    rf"($\Delta T$ = {settings.design_delta_temp_c:.1f} °C). The highest fitted "
+    rf"$\Delta T$ is {fit.delta_temp_c.max():.1f} °C."
+    "\n"
+)
+
+if not excluded:
+    print("## Design load\n")
+    print(
+        "- **Prediction interval (analytical):** the range for the average heat supply "
+        r"of one new billing period at the design $\Delta T$. It includes the "
+        "uncertainty of the fitted line and the scatter of single periods around it.\n"
+        "- **Confidence interval (Bayesian bootstrap):** the range for the fitted line "
+        r"itself at the design $\Delta T$, from "
+        f"{BOOTSTRAP_SAMPLES:,} refits with random Dirichlet weights on the periods. It "
+        "doesn't include the scatter of single periods.\n"
+    )
+    rows = [
+        [
+            name,
+            f"{load.btuh:,.0f}",
+            f"{load.lower_btuh:,.0f} to {load.upper_btuh:,.0f}",
+            f"{load.lower_kw:.1f} to {load.upper_kw:.1f}",
+        ]
+        for name, load in (
+            ("95% prediction interval (analytical)", result.prediction),
+            ("95% confidence interval (bootstrap)", result.bootstrap),
+        )
+    ]
+    print(
+        markdown_table(
+            rows,
+            ["Interval", "Load (BTU/h)", "Range (BTU/h)", "Range (kW)"],
+            caption=f"House {record.label}. Heating design load from the 1R1C fit.",
+            label="tbl-design-load",
+            widths=[6, 3, 4, 3],
+            align="lrrr",
+        )
+    )
+    print()
+
+    plot_bill_design_load(result)
+    plt.show()
+    print(
+        f"\n**Figure 1.** House {record.label} monthly average heat supply against "
+        r"$\Delta T$, with the 1R1C fit (red line). Hollow grey points are the periods "
+        r"at or below $\tau^*$, which are not fitted. Left: 95% prediction band (red "
+        r"shading) and the prediction interval at the design $\Delta T$ (orange). Right: "
+        r"Bayesian bootstrap 95% confidence interval at the design $\Delta T$ (orange)."
+    )
+````

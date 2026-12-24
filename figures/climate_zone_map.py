@@ -10,6 +10,9 @@ the Esri World Light Gray Canvas base map. Each house is a pin at its survey
 city (``utils.location.house_locations``); houses in the same city share a
 pin. Cities in ``CITY_LABELS`` are grey dots with labels placed where they
 cover the fewest pins. The legend is in added space east of the map.
+
+The caption is for this map and ``climate_zone_pie.png`` side by side in one
+figure.
 """
 
 from __future__ import annotations
@@ -39,7 +42,7 @@ from utils.style import (
     TICK_SIZE,
     apply_style,
 )
-from utils.utils import project_root
+from utils.utils import project_root, save_caption
 
 OUTPUT = project_root() / "output" / "figures" / "climate_zone_map.png"
 MAP_CRS = "EPSG:3857"
@@ -283,6 +286,11 @@ def main() -> None:
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(OUTPUT)
     plt.close(figure)
+    save_caption(
+        OUTPUT,
+        f"The {len(houses)} participating houses span five United States climate "
+        "zones. The majority are in zone five, a cold climate.",
+    )
 
     per_zone = house_climate_zones().iecc_2021.value_counts().sort_index()
     print(

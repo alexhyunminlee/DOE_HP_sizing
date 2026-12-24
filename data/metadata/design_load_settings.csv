@@ -67,9 +67,10 @@ house_id,method,window_start,window_end,design_indoor_temp_f,design_outdoor_temp
 00066,setback,21:30,11:00,70.0,21.0,New Mexico: Albuquerque IAP,,,
 00067,setback,19:00,11:00,70.0,31.0,Texas: Camp Mabry,,,
 00068,constant_setpoint,22:00,08:00,70.0,7.0,Michigan: Detroit Metropolitan AP,2025-03-23 13:00,2025-03-24 10:15,heating_failure
-00069,setback,19:00,11:00,70.0,6.0,Colorado: Colorado Springs Municipal AP,2023-12-18 11:45,2023-12-18 15:30,heating_failure
+00069,setback,19:00,11:00,70.0,6.0,Colorado: Colorado Springs Municipal AP,2023-04-20 00:00;2023-12-18 11:45,2024-03-25 00:00;2023-12-18 15:30,envelope_upgrade;heating_failure
 00070,setback,19:00,11:00,70.0,6.0,Indiana: Indianapolis IAP,,,
 00071,setback,22:30,08:00,70.0,26.0,"Georgia: Marietta, Dobbins AFB",2024-01-08 08:00,2024-01-08 10:00,indoor_unrepresentative
 00072,setback,19:00,11:00,70.0,-4.0,Iowa: Cedar Rapids Municipal AP,,,
 00073,setback,19:00,11:00,70.0,2.0,"Illinois: Champaign, Urbana",,,
+00074,,,,70.0,6.0,Indiana: Indianapolis IAP,,,
 00075,setback,19:00,11:00,70.0,4.0,Michigan: Mount Pleasant,,,

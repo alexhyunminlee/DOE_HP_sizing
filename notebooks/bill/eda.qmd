@@ -55,6 +55,7 @@ from utils.bill import (
     load_bill_threshold_fit,
     plot_threshold_fit,
 )
+from utils.periods import house_periods
 from utils.style import apply_style
 from utils.utils import (
     celsius_to_fahrenheit,
@@ -77,13 +78,21 @@ if not files:
 
 print(f"House {house_id:05d}: {len(files)} file(s)\n")
 
-for index, path in enumerate(files):
+# One page per file, or per file and period for a house with separate periods.
+pages = [(path, period) for path in files for period in house_periods(house_id)]
+for index, (path, period) in enumerate(pages):
     if index:
         print("\n```{=typst}\n#pagebreak()\n```\n")
-    print(f"## {path.name}\n")
+    print(f"## {path.name}" + (f", {period.name}" if period.name else "") + "\n")
+    if period.name:
+        print(
+            f"Billing periods and thermostat readings {period.describe()} "
+            "(the `envelope_upgrade` window in "
+            "`data/metadata/design_load_settings.csv`).\n"
+        )
 
     try:
-        fit = load_bill_threshold_fit(path, house_id)
+        fit = load_bill_threshold_fit(path, house_id, period.name)
     except (FileNotFoundError, ValueError) as error:
         print(f"{error}\n")
         continue
@@ -101,7 +110,7 @@ for index, path in enumerate(files):
         )
     )
     print(
-        f"\n**Figure {index + 1}.** House {house_id:05d} monthly average heat "
+        f"\n**Figure {index + 1}.** House {period.label} monthly average heat "
         "supply against the indoor-outdoor temperature difference, using the "
         f"{indoor_clause} and `outdoor_temp_c` from "
         f"`data/weather/utility_bill/house_{house_id:05d}.csv`. "

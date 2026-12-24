@@ -257,6 +257,27 @@ def load_equipment() -> pd.DataFrame:
     return equipment
 
 
+def equipment_efficiency(house_id: int) -> float:
+    """Heat delivered per unit of fuel energy for one house's equipment.
+
+    For each fuel-fired unit, the mean of its rated AFUE and its rated output
+    divided by its rated input, with outputs and inputs summed over the firing
+    stages. A unit without a rated AFUE (house 00003) gets output divided by
+    input. A house with several units gets their mean, weighted by rated input.
+    Raises ValueError if the house has no fuel-fired unit.
+    """
+    units = house_equipment(house_id).drop_duplicates("equipment_id")
+    units = units.loc[units.heating_type.isin(FUEL_FIRED_HEATING_TYPES)]
+    if units.empty:
+        message = f"House {house_id:05d} has no fuel-fired heating equipment."
+        raise ValueError(message)
+    outputs = units[["stage_1_output_btuh", "stage_2_output_btuh"]].sum(axis=1)
+    inputs = units[["stage_1_input_btuh", "stage_2_input_btuh"]].sum(axis=1)
+    ratio = outputs / inputs
+    efficiency = (units["rated_afue"].fillna(ratio) + ratio) / 2
+    return float((efficiency * inputs).sum() / inputs.sum())
+
+
 def house_equipment(house_id: int) -> pd.DataFrame:
     """``load_equipment()`` rows for one house: one per thermostat.
 

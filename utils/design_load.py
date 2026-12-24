@@ -18,7 +18,8 @@ The pipeline has five steps:
 ``analyze_house`` runs steps 2-5 for each heat series, ``analyze_house_id``
 runs every step for one house, and
 ``design_load_results`` runs every step for a list of houses and gives one row
-per house. ``RunOptions`` holds
+per house, or per period for a house whose record is split into periods
+(``utils.periods``). ``RunOptions`` holds
 the options of ``just thermostat-design-load``; with ``--exclude-small-samples``,
 houses with fewer than ``MIN_FITTED_NIGHTS`` nights fitted get no design load.
 
@@ -46,11 +47,14 @@ from typing import Literal
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.text import Text
 from scipy import stats
 from scipy.optimize import lsq_linear
 
 from utils.equipment import load_equipment
+from utils.periods import house_period, house_periods
 from utils.style import (
     BAND_ALPHA,
     BAR_ALPHA,
@@ -103,25 +107,28 @@ REQUIRED = [
 
 @dataclass(frozen=True)
 class RunOptions:
-    """Options of ``just thermostat-design-load``.
+    """Options of the design-load recipes in the ``Justfile``.
 
-    The recipe passes them to the notebooks as environment variables set to
-    ``1``: ``--exclude-anomalies`` as ``EXCLUDE_ANOMALIES`` and
-    ``--exclude-small-samples`` as ``EXCLUDE_SMALL_SAMPLES``.
+    A recipe passes them to the notebooks as environment variables set to
+    ``1``: ``--exclude-anomalies`` as ``EXCLUDE_ANOMALIES`` (thermostat only),
+    ``--exclude-small-samples`` as ``EXCLUDE_SMALL_SAMPLES``, and
+    ``--shifted-dates`` as ``SHIFTED_DATES`` (utility bills only).
     """
 
     exclude_anomalies: bool = False
     exclude_small_samples: bool = False
+    shifted_dates: bool = False
 
     @classmethod
     def from_env(cls) -> RunOptions:
         return cls(
             exclude_anomalies=os.environ.get("EXCLUDE_ANOMALIES") == "1",
             exclude_small_samples=os.environ.get("EXCLUDE_SMALL_SAMPLES") == "1",
+            shifted_dates=os.environ.get("SHIFTED_DATES") == "1",
         )
 
     def describe(self) -> str:
-        """One sentence per option, for the reports."""
+        """One sentence per thermostat option, for the reports."""
         anomalies = (
             "Exclusion windows are left out of the nightly averages "
             "(`--exclude-anomalies`)."
@@ -140,7 +147,10 @@ class RunOptions:
 
 @dataclass(frozen=True)
 class DesignSettings:
-    """One row of ``data/metadata/design_load_settings.csv``."""
+    """One row of ``data/metadata/design_load_settings.csv``.
+
+    ``method`` and the window are NaN for house 00074, which has no thermostat.
+    """
 
     house_id: int
     method: Method
@@ -422,29 +432,32 @@ class Fit1R1C:
         return center - half_width, center + half_width
 
 
-def fit_1r1c(nightly: pd.DataFrame, heat_column: str, alpha: float = 0.05) -> Fit1R1C:
-    """Fit the 1R1C model once to every night given.
+def fit_1r1c_points(
+    delta_temp_c: np.ndarray,
+    heat_supply_kw: np.ndarray,
+    alpha: float = 0.05,
+    point_name: str = "nights",
+) -> Fit1R1C:
+    """Fit the 1R1C model once to every point given.
 
-    ``heat_column`` is the heat-supply series to fit, e.g.
-    ``heat_supplied_low_fire_kw``. Both coefficients are bounded at zero. The
-    F-test compares the fit against
-    predicting the mean heat supply at significance ``alpha``.
+    Both coefficients are bounded at zero. The F-test compares the fit against
+    predicting the mean heat supply at significance ``alpha``. ``point_name`` is
+    what the error message calls the points.
 
-    Raises ValueError if fewer than three nights, or no spread in temperature
+    Raises ValueError if fewer than three points, or no spread in temperature
     difference, are given.
     """
-    delta_temp_c = (nightly["indoor_temp_c"] - nightly["outdoor_temp_c"]).to_numpy()
-    heat_supply_kw = nightly[heat_column].to_numpy()
-    if len(nightly) <= 2 or np.ptp(delta_temp_c) == 0:
+    n = len(delta_temp_c)
+    if n <= 2 or np.ptp(delta_temp_c) == 0:
         message = (
-            f"Not enough nights to fit the model ({len(nightly)} usable; at least "
+            f"Not enough {point_name} to fit the model ({n} usable; at least "
             "3 with different temperature differences are needed)."
         )
         raise ValueError(message)
-    design = np.column_stack([delta_temp_c, -np.ones(len(nightly))])
+    design = np.column_stack([delta_temp_c, -np.ones(n)])
     coefficients = lsq_linear(design, heat_supply_kw, bounds=(0, np.inf)).x
     predicted = design @ coefficients
-    dof = len(nightly) - 2
+    dof = n - 2
     sse_mean_only = float(np.sum((heat_supply_kw - heat_supply_kw.mean()) ** 2))
     sse_model = float(np.sum((heat_supply_kw - predicted) ** 2))
     return Fit1R1C(
@@ -455,6 +468,19 @@ def fit_1r1c(nightly: pd.DataFrame, heat_column: str, alpha: float = 0.05) -> Fi
         r_squared=r_squared(predicted, heat_supply_kw),
         f_value=(sse_mean_only - sse_model) / (sse_model / dof),
         f_critical=float(stats.f.ppf(1 - alpha, 1, dof)),
+    )
+
+
+def fit_1r1c(nightly: pd.DataFrame, heat_column: str, alpha: float = 0.05) -> Fit1R1C:
+    """``fit_1r1c_points`` for every night given.
+
+    ``heat_column`` is the heat-supply series to fit, e.g.
+    ``heat_supplied_low_fire_kw``.
+    """
+    return fit_1r1c_points(
+        (nightly["indoor_temp_c"] - nightly["outdoor_temp_c"]).to_numpy(),
+        nightly[heat_column].to_numpy(),
+        alpha,
     )
 
 
@@ -577,18 +603,27 @@ def analyze_house(
     return HouseAnalysis(settings.house_id, settings, nightly, series)
 
 
-def analyze_house_id(house_id: int, exclude_anomalies: bool = False) -> HouseAnalysis:
+def analyze_house_id(
+    house_id: int, exclude_anomalies: bool = False, period: str = ""
+) -> HouseAnalysis:
     """``analyze_house`` for one house, from its data and settings.
+
+    ``period`` names the part of the record to use, for a house with separate
+    periods (``utils.periods.house_period``).
 
     Fits the low-fire and high-fire series when the house's heating stage is
     unlogged, otherwise one series named "both".
     """
+    record = house_period(house_id, period)
     house = load_house(house_id)
     series_to_fit = (
         dict(HEAT_SERIES) if house.stage_unlogged else {"both": HEAT_SERIES["low fire"]}
     )
     return analyze_house(
-        house.data, design_settings(house_id), series_to_fit, exclude_anomalies
+        record.clip(house.data),
+        design_settings(house_id),
+        series_to_fit,
+        exclude_anomalies,
     )
 
 
@@ -606,8 +641,10 @@ def design_load_results(
 ) -> pd.DataFrame:
     """One row per house: method, nights, fit, and design load.
 
-    Defaults to ``design_load_house_ids()`` and ``RunOptions()``. Columns:
-    ``house_id``, ``method``, ``design_dt`` (°C), ``fitted``, ``nights_fitted``,
+    A house with separate periods has one row per period. Defaults to
+    ``design_load_house_ids()`` and ``RunOptions()``. Columns: ``house_id``,
+    ``period`` ("" for the whole record), ``label`` (e.g. "00001" or
+    "00069 (before)"), ``method``, ``design_dt`` (°C), ``fitted``, ``nights_fitted``,
     and ``excluded`` (fewer than ``MIN_FITTED_NIGHTS`` nights fitted, with
     ``--exclude-small-samples``). Fitted houses also have ``nights``,
     ``min_dt``, ``max_dt`` (°C), ``interpolated``, ``r2_low``,
@@ -617,13 +654,17 @@ def design_load_results(
     house_ids = design_load_house_ids() if house_ids is None else house_ids
     options = RunOptions() if options is None else options
     rows = []
-    for house_id in house_ids:
-        analysis = analyze_house_id(house_id, options.exclude_anomalies)
+    for period in [p for house_id in house_ids for p in house_periods(house_id)]:
+        analysis = analyze_house_id(
+            period.house_id, options.exclude_anomalies, period.name
+        )
         settings = analysis.settings
         low = analysis.series.get("low fire", analysis.series.get("both"))
         high = analysis.series.get("high fire", low)
         row = {
-            "house_id": house_id,
+            "house_id": period.house_id,
+            "period": period.name,
+            "label": period.label,
             "method": settings.method,
             "design_dt": settings.design_delta_temp_c,
             "fitted": low is not None and low.fit is not None,
@@ -675,13 +716,14 @@ _LEGEND_ORDER = [
 def plot_design_extrapolation(houses: pd.DataFrame, title: str | None = None) -> Figure:
     """Fitted nightly ΔT range and design ΔT, one horizontal bar per house.
 
-    ``houses`` has columns ``house_id``, ``min_dt``, ``max_dt``, and
+    ``houses`` has columns ``house_id``, ``label``, ``min_dt``, ``max_dt``, and
     ``design_dt`` (°C). Each row shows the fitted nights' ΔT range, labeled
     with its smallest (left) and largest (below) value, and the design ΔT,
     labeled on its right and followed in bold by its gap above the largest
     fitted ΔT.
     """
-    rows = houses.sort_values("house_id", ascending=False).reset_index(drop=True)
+    rows = houses.sort_values("house_id", kind="stable").iloc[::-1]
+    rows = rows.reset_index(drop=True)
     y = np.arange(len(rows))
     figure, axis = plt.subplots(figsize=(WIDTH, 2.5 + BAR_HEIGHT * len(rows)))
     bar = {"height": 0.35, "alpha": BAR_ALPHA, "edgecolor": "black"}
@@ -746,7 +788,7 @@ def plot_design_extrapolation(houses: pd.DataFrame, title: str | None = None) ->
             verticalalignment="center",
             fontweight="bold",
         )
-    axis.set_yticks(y, [f"House {h:05d}" for h in rows["house_id"]])
+    axis.set_yticks(y, [f"House {label}" for label in rows["label"]])
     axis.set_ylim(-0.8, len(rows) - 0.4)
     low = float(rows["min_dt"].min())
     high = float(rows["design_dt"].max())
@@ -764,6 +806,52 @@ def plot_design_extrapolation(houses: pd.DataFrame, title: str | None = None) ->
     # Leave about 1.3 in at the bottom for the three-line legend.
     figure.tight_layout(rect=(0, 1.3 / figure.get_figheight(), 1, 1))
     return figure
+
+
+def draw_design_interval(
+    axis: Axes, design: DesignLoad, x_span: float, label: str | None = None
+) -> Text:
+    """Mark the design ΔT with a bar spanning ``design``'s interval.
+
+    The bar has caps, a dashed line up from the x axis, and a rotated
+    ``Design ΔT`` label. ``x_span`` is the width of the x axis (°C), which
+    scales the caps; ``label`` names the bar in the legend. Returns the
+    ``Design ΔT`` label.
+    """
+    design_x = design.delta_temp_c
+    design_style = {
+        "color": DESIGN_COLOR,
+        "linewidth": INTERVAL_WIDTH,
+        "alpha": BAR_ALPHA,
+        "zorder": 2,
+    }
+    cap = x_span * 0.015
+    axis.plot(
+        [design_x, design_x],
+        [design.lower_kw, design.upper_kw],
+        label=label,
+        **design_style,
+    )
+    for level in (design.lower_kw, design.upper_kw):
+        axis.plot([design_x - cap, design_x + cap], [level, level], **design_style)
+    axis.plot(
+        [design_x, design_x],
+        [0, max(design.lower_kw, 0)],
+        color=DESIGN_COLOR,
+        linestyle="dashed",
+        zorder=2,
+    )
+    return axis.text(
+        design_x - x_span * 0.01,
+        max(design.lower_kw, 0) / 2,
+        f"Design ΔT = {design_x:.1f} °C",
+        fontsize=TEXT_SIZE,
+        rotation=90,
+        horizontalalignment="right",
+        verticalalignment="center",
+        bbox=LABEL_BACKING,
+        zorder=5,
+    )
 
 
 def plot_1r1c_fit(
@@ -821,36 +909,7 @@ def plot_1r1c_fit(
         label=f"{design.confidence:.0%} prediction interval",
     )
 
-    # Design point: a bar spanning the interval, with caps and a drop line.
-    design_x = design.delta_temp_c
-    design_style = {
-        "color": DESIGN_COLOR,
-        "linewidth": INTERVAL_WIDTH,
-        "alpha": BAR_ALPHA,
-        "zorder": 2,
-    }
-    cap = (x_max - x_min) * 0.015
-    axis.plot([design_x, design_x], [design.lower_kw, design.upper_kw], **design_style)
-    for level in (design.lower_kw, design.upper_kw):
-        axis.plot([design_x - cap, design_x + cap], [level, level], **design_style)
-    axis.plot(
-        [design_x, design_x],
-        [0, max(design.lower_kw, 0)],
-        color=DESIGN_COLOR,
-        linestyle="dashed",
-        zorder=2,
-    )
-    axis.text(
-        design_x - (x_max - x_min) * 0.01,
-        max(design.lower_kw, 0) / 2,
-        f"Design ΔT = {design_x:.1f} °C",
-        fontsize=TEXT_SIZE,
-        rotation=90,
-        horizontalalignment="right",
-        verticalalignment="center",
-        bbox=LABEL_BACKING,
-        zorder=5,
-    )
+    draw_design_interval(axis, design, x_max - x_min)
     stats_box(
         axis,
         f"y = {fit.ua_kw_per_k:.2f}x − {fit.internal_gain_kw:.2f}\n"

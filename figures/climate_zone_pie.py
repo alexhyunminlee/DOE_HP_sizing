@@ -7,7 +7,8 @@ Saves ``output/figures/climate_zone_pie.png``. Run with
 Each house's zone is the zone of the county at its survey city
 (``utils.location.house_climate_zones``). Wedges run counterclockwise from the
 top in zone order, filled with ``CLIMATE_ZONE_COLORS`` without edges, with the
-zone name outside each wedge and its house count inside.
+zone name outside each wedge and its house count inside. The caption is saved
+by ``climate_zone_map.py``.
 """
 
 from __future__ import annotations

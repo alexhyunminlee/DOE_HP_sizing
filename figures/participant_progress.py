@@ -5,8 +5,8 @@ Saves ``output/figures/participant_progress.png``. Run with
 
 "Data received" counts the houses with a thermostat folder in
 ``data/thermostat/`` and/or a ``data.csv`` in ``data/utility_bill/``, marked
-with an asterisk; ``main`` returns the figure's caption, whose note gives how
-many have both, thermostat data only, and bill data only. The other stages are
+with an asterisk; the caption's note gives how many have both, thermostat data
+only, and bill data only. The other stages are
 counts from the study's recruitment records.
 """
 
@@ -26,11 +26,12 @@ from utils.style import (
     WIDE,
     apply_style,
 )
-from utils.utils import project_root
+from utils.utils import project_root, save_caption
 
 OUTPUT = project_root() / "output" / "figures" / "participant_progress.png"
 
 # Counts from the study's recruitment records.
+OUTREACH = 5000  # more than
 INTEREST_SURVEYS = 316
 CONSENT_FORMS = 103
 HOUSING_SURVEYS = 87
@@ -49,7 +50,7 @@ def house_ids(folder: str, required_file: str | None = None) -> set[int]:
     }
 
 
-def main() -> str:
+def main() -> None:
     thermostat = house_ids("thermostat")
     bill = house_ids("utility_bill", "data.csv")
     received = thermostat | bill
@@ -119,13 +120,16 @@ def main() -> str:
     print(f"Saved {OUTPUT.relative_to(project_root())}")
 
     both = len(thermostat & bill)
-    caption = (
-        "Number of participants at each stage of the study. *Houses with "
+    save_caption(
+        OUTPUT,
+        f"From an outreach of more than {OUTREACH:,} people, {INTEREST_SURVEYS} "
+        f"responded with interest. Of the {INTEREST_SURVEYS}, we selected "
+        f"{CONSENT_FORMS} to join the study and {MANUAL_J} completed the entire "
+        "process. *Houses with "
         f"thermostat data, utility-bill data, or both: {both} with both, "
         f"{len(thermostat - bill)} with thermostat data only, and "
-        f"{len(bill - thermostat)} with bill data only."
+        f"{len(bill - thermostat)} with bill data only.",
     )
-    return caption
 
 
 if __name__ == "__main__":

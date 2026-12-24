@@ -5,6 +5,9 @@ Saves ``output/figures/construction_year_histogram.png`` (11 bins) and
 times the largest area), from ``survey.original_construction_year`` and
 ``survey.conditioned_floor_area_sqft`` in ``data/metadata/survey.csv``. Run
 with ``just metadata-histograms``. Text is in Times New Roman.
+
+One caption, named after the floor-area histogram, is for the two side by side
+in one figure: floor area on the left, construction year on the right.
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from utils.style import PAPER_FONT, apply_style, plot_plain_histogram
-from utils.utils import SQFT_TO_M2, load_survey, project_root
+from utils.utils import SQFT_TO_M2, load_survey, project_root, save_caption
 
 OUTPUT_DIR = project_root() / "output" / "figures"
 YEAR_BINS = 11
@@ -51,6 +54,11 @@ def main() -> None:
         figure.savefig(OUTPUT_DIR / name)
         plt.close(figure)
         print(f"Saved {(OUTPUT_DIR / name).relative_to(project_root())}")
+    save_caption(
+        OUTPUT_DIR / "floor_area_histogram.png",
+        "Histograms of the floor area (left) and construction year (right) for the "
+        "participating houses.",
+    )
 
 
 if __name__ == "__main__":

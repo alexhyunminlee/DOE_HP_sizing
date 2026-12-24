@@ -70,6 +70,7 @@ from utils.design_load import (
     design_settings,
     plot_1r1c_fit,
 )
+from utils.periods import house_period
 from utils.style import apply_style
 from utils.utils import markdown_table
 
@@ -82,13 +83,14 @@ if not house_id.isdigit():
 house_id = int(house_id)
 
 try:
+    period = house_period(house_id, os.environ.get("PERIOD", "").strip())
     house = load_house(house_id)
     settings = design_settings(house_id)
 except (ValueError, FileNotFoundError) as error:
     raise SystemExit(str(error)) from error
-data = house.data
+data = period.clip(house.data)
 units = house.units
-label = f"House {house_id:05d}"
+label = f"House {period.label}"
 series_to_fit = (
     dict(HEAT_SERIES) if house.stage_unlogged else {"both": HEAT_SERIES["low fire"]}
 )
@@ -101,13 +103,11 @@ small_sample = (
     options.exclude_small_samples and analysis.nights_fitted < MIN_FITTED_NIGHTS
 )
 excluded_text = (
-    f"**House {house_id:05d} is excluded: {analysis.nights_fitted} nights are "
+    f"**{label} is excluded: {analysis.nights_fitted} nights are "
     f"fitted, fewer than the {MIN_FITTED_NIGHTS} required by "
     "`--exclude-small-samples`. No design load is reported.**\n"
 )
 hours_per_interval = TIMESTEP.total_seconds() / 3600
-# A thermostat sensor this far from ecobee's sensor average in winter is noted.
-large_offset_f = 2.0
 
 
 def btuh(values: list[float]) -> str:
@@ -132,6 +132,13 @@ print(
     "prediction interval (Section 7).\n"
 )
 print(f"**Options.** {options.describe()}\n")
+if period.name:
+    print(
+        f"**Period.** This report uses only the *{period.name}* period of the house, "
+        f"{period.describe()} (the `envelope_upgrade` window in "
+        "`data/metadata/design_load_settings.csv`). The thermostat offsets and "
+        "shared-unit runtime listed below are for the whole record.\n"
+    )
 if small_sample:
     print(excluded_text)
 
@@ -198,15 +205,12 @@ if house.metered:
 else:
     several = len(thermostats) > 1
     print(
-        "Indoor temperature is "
-        + ("each thermostat's" if several else "the thermostat's")
-        + " own sensor, `thermostat_temp_f`. ecobee's `indoor_temp_f` isn't used: "
-        "it is the average over whichever sensors the active comfort setting "
-        "includes, remote sensors among them, so what it averages changes with "
-        "the schedule."
+        "Indoor temperature is `indoor_temp_f`, ecobee's average over the sensors "
+        "in the active comfort setting, which the thermostat controls on. It can "
+        "include the thermostat's own sensor and any remote sensors."
         + (
             f" With {len(thermostats)} thermostats, indoor temperature is the mean "
-            "of their own sensors."
+            "of their averages."
             if several
             else ""
         )
@@ -221,7 +225,6 @@ else:
             [
                 str(row.thermostat_id),
                 str(row.equipment_id),
-                f"`{row.indoor_column}`",
                 "yes" if row.remote_sensors else "no",
                 offset,
             ]
@@ -232,36 +235,25 @@ else:
             [
                 "Thermostat",
                 "Unit",
-                "Indoor reading used",
                 "Remote sensors",
                 "Own sensor minus ecobee average, Dec–Feb (°F)",
             ],
             caption=caption(
-                "Indoor reading used for each thermostat, and how far its own "
-                "sensor reads from ecobee's sensor average in winter."
+                "The heating unit each thermostat controls, whether it has remote "
+                "sensors, and how far its own sensor (`thermostat_temp_f`) reads "
+                "from ecobee's average (`indoor_temp_f`) in winter."
             ),
             label="tbl-thermostats",
-            widths=[2, 1, 4, 3, 5],
-            align="cclcc",
+            widths=[2, 1, 3, 5],
+            align="cccc",
         )
     )
     print()
-    for row in thermostats.itertuples():
-        if row.indoor_column == "indoor_temp_f":
-            print(
-                f"- The file of thermostat {row.thermostat_id} has no "
-                "`thermostat_temp_f`, so `indoor_temp_f` is used. With no remote "
-                "sensors, it is the thermostat's own reading.\n"
-            )
-        elif abs(row.winter_offset_f) >= large_offset_f:
-            side = "above" if row.winter_offset_f > 0 else "below"
-            print(
-                f"- The own sensor of thermostat {row.thermostat_id} reads "
-                f"{abs(row.winter_offset_f):.1f} °F {side} ecobee's sensor average in "
-                "winter, so indoor temperature here is that much "
-                f"{'higher' if row.winter_offset_f > 0 else 'lower'} than with "
-                "`indoor_temp_f`. See this house's entry in `data/anomalies.md`.\n"
-            )
+    if thermostats.winter_offset_f.isna().any():
+        print(
+            "A dash means the thermostat's file has no `thermostat_temp_f` readings in "
+            "December–February.\n"
+        )
 
 # --- Combination ------------------------------------------------------------
 print("## How the data are combined\n")
@@ -306,7 +298,7 @@ if not shared.empty:
     )
     print()
 
-windows = exclusion_windows(house_id)
+windows = period.clip_windows(exclusion_windows(house_id))
 if not windows.empty:
     handling = (
         "left out of the nightly averages"
@@ -390,7 +382,7 @@ print(
         ],
         ["", "Heat over the record (MWh)", "Mean (kW)"],
         caption=caption(
-            "Heat supplied over the whole record by each series. "
+            "Heat supplied over the data used by each series. "
             + (
                 f"The high-fire series is {difference:.0%} above the low-fire series."
                 if house.stage_unlogged
@@ -452,7 +444,7 @@ print(
     markdown_table(
         rows,
         ["Column", "Intervals with data", "Mean", "Min", "Max"],
-        caption=caption("Summary of each column over the whole record."),
+        caption=caption("Summary of each column over the data used."),
         label="tbl-summary",
         align="lrrrr",
     )
@@ -479,7 +471,7 @@ which = (
     else "the first four days (no stretch has complete heat, indoor, and outdoor data)"
 )
 print(
-    f"\n**Figure 1.** House {house_id:05d}, {start:%Y-%m-%d} to "
+    f"\n**Figure 1.** {label}, {start:%Y-%m-%d} to "
     f"{end - TIMESTEP:%Y-%m-%d}: {which}. Top: {series_text}. Bottom: indoor "
     "temperature, heating setpoint, and outdoor temperature. Light grey spans are "
     "the extracted night segments (Section 6); hatched spans are dropped "
@@ -491,7 +483,7 @@ if len(daily) >= 2:
     plot_daily(daily, f"{label}: daily averages")
     plt.show()
     print(
-        f"\n**Figure 2.** House {house_id:05d}: daily mean of {series_text} against "
+        f"\n**Figure 2.** {label}: daily mean of {series_text} against "
         "the daily mean "
         f"indoor-outdoor temperature difference, for the {len(daily)} days with at "
         "least 90% of intervals complete. A check on the combined series before "
@@ -690,7 +682,7 @@ if fitted:
             else f"the {HEAT_LABELS[name].lower()}"
         )
         print(
-            f"\n**Figure {number}.** House {house_id:05d}: nightly average of {which} "
+            f"\n**Figure {number}.** {label}: nightly average of {which} "
             "against the indoor-outdoor temperature difference. Blue points are "
             "the nights fitted, with the 1R1C line (red) and its 95% prediction "
             "band; hollow grey points are nights with a runtime fraction of "

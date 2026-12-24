@@ -12,6 +12,9 @@ output/
 dev/
 /.quarto/
 
-.claude/skills/
+.claude/
+
+AGENTS.md
+CLAUDE.md
 
 **/*.quarto_ipynb

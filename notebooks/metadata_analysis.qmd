@@ -213,9 +213,13 @@ show(
 # --- Design-load settings ---------------------------------------------------
 print("```{=typst}\n#pagebreak()\n```\n")
 print("## Design-load settings\n")
-methods = settings.method.map(
-    {"setback": "setback", "constant_setpoint": "constant setpoint"}
-).value_counts()
+methods = (
+    settings.method.map(
+        {"setback": "setback", "constant_setpoint": "constant setpoint"}
+    )
+    .fillna("none (no thermostat)")
+    .value_counts()
+)
 indoor = settings.design_indoor_temp_f.value_counts().rename(lambda t: f"{t:g} °F")
 with_windows = int(settings.exclusion_start.notna().sum())
 print(
